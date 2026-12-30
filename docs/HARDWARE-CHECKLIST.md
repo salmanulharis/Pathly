@@ -1,12 +1,21 @@
 # Checks that need real hardware or accounts
 
-A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. It also refuses while a result in the table says "open" or "Failed". The table is copied into the text of the release.
+A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. It also refuses while a result in the table isn't written as passed. The table is copied into the text of the release.
 
 Approved for release: none
 
+These are the files to test. Only they can be published. They come from the summary of the workflow run that made the draft.
+
+```
+Tested files were built from: 2c97e43dca9d2f042330842d25a99c75f98e21e0
+Tested file: c10ca20633deb60a27b2b1179abd7a16e41e2a6d4a83919f0ba6a2037566c248  Pathly-1.0.0-Portable-x64.zip
+Tested file: d7d16abe1dc92ca90e0064644a05e8a42c3280d955e8016c89aa20e1af4f833f  Pathly-1.0.0-Lightweight-x64.zip
+Tested file: b223df29da8b39b0dc407ca50a4e125d90585a5be0eba1503e0cef8542da9bab  Pathly-1.0.0-Setup-x64.exe
+```
+
 If a single item is ever deleted without appearing in the Recycle Bin, stop the release.
 
-How to write a result: **Passed**, with the date and the equipment. **Failed**. **Not claimed**, for Windows 10 only, if it stays untested and nothing says that it is supported. The words **Simulated** (the logic was tested with controlled input) and **open** (still to be done on real equipment) disappear once a check is done.
+How to write a result: `Passed, 2027-01-15, Samsung T7`, with your own date and equipment. This exact form is the only one that counts. **Failed**. `Not claimed`, for Windows 10 only, if it stays untested and nothing says that it is supported. The words **Simulated** (the logic was tested with controlled input) and **open** (still to be done on real equipment) disappear once a check is done.
 
 Test the files from the draft release, not a build of your own: they are the ones that get published.
 

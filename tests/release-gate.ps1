@@ -1,0 +1,153 @@
+# Tests the release gate with a made-up repository, a made-up draft and a stand-in for gh. Nothing contacts GitHub.
+# Run by Pathly.Tests, or directly: powershell -ExecutionPolicy Bypass -File tests/release-gate.ps1
+$ErrorActionPreference = 'Stop'
+$source = Resolve-Path "$PSScriptRoot\.."
+$root = Join-Path ([IO.Path]::GetTempPath()) "PathlyTests\gate-$([guid]::NewGuid().ToString('N'))"
+# Global, because the gate calls the stand-in below from scripts of its own.
+$global:failed = 0
+foreach ($name in 'GITHUB_REF', 'GITHUB_TOKEN') { Remove-Item "Env:$name" -ErrorAction SilentlyContinue }
+$env:GITHUB_REPOSITORY = 'example/pathly'; $env:GH_TOKEN = 'not a real one'
+$env:GIT_CONFIG_NOSYSTEM = '1'; $env:GIT_CONFIG_GLOBAL = Join-Path $root 'no-settings'
+$packages = 'Pathly-1.0.0-Portable-x64.zip', 'Pathly-1.0.0-Lightweight-x64.zip', 'Pathly-1.0.0-Setup-x64.exe'
+
+function Write-Text($path, $text) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; [IO.File]::WriteAllText($path, $text) }
+function Get-Sha($path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Save-Commit($folder, $message) {
+    git -C $folder add -A; git -C $folder -c user.name=Test -c user.email=test@example.com commit --quiet --allow-empty -m $message
+    if ($LASTEXITCODE) { throw 'The test repository could not be prepared.' }
+    git -C $folder rev-parse HEAD
+}
+# Someone pushes to main from another computer.
+function Push-Change([scriptblock]$change) { & $change $global:other; [void](Save-Commit $global:other 'Change'); git -C $global:other push --quiet origin HEAD:main }
+function Edit-Checklist($folder, $from, $to) {
+    $file = "$folder\docs\HARDWARE-CHECKLIST.md"; $text = [IO.File]::ReadAllText($file); $new = [regex]::Replace($text, $from, $to)
+    if ($new -eq $text) { throw "The test changed nothing: $from" }
+    [IO.File]::WriteAllText($file, $new)
+}
+function Update-Asset($name, $content) {
+    Write-Text "$global:remote\$name" $content
+    $asset = $global:draft.assets | Where-Object name -eq $name
+    $asset.digest = "sha256:$(Get-Sha "$global:remote\$name")"; $asset.id += 1000
+}
+
+# Stands in for GitHub. onRead lets something happen just before the draft is read for the n-th time.
+function gh {
+    $global:LASTEXITCODE = 0
+    $line = $args -join ' '
+    if ($line -match 'matching-refs/tags/') { return $global:tags }
+    if ($line -match '^api repos/example/pathly/releases\?per_page=100$') {
+        $global:reads++
+        if ($global:onRead[$global:reads]) { & $global:onRead[$global:reads] }
+        return ConvertTo-Json @($global:releases) -Depth 5
+    }
+    if ($line -match '^release download v1\.0\.0 --repo example/pathly --dir (.+)$') { Copy-Item "$global:remote\*" $Matches[1]; return }
+    throw "The gate called gh in an unexpected way: $line"
+}
+
+# A repository and packages for which everything is in order. Made once, every test gets a copy.
+$template = Join-Path $root 'template'
+function New-Template {
+    $remote = "$template\assets"; $other = "$template\other"
+    git init --quiet --bare --initial-branch=main "$template\origin.git"
+    git init --quiet --initial-branch=main $other; git -C $other remote add origin '../origin.git'
+    Copy-Item "$source\.github" "$other\.github" -Recurse
+    Write-Text "$other\Directory.Build.props" '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup><PropertyGroup /></Project>'
+    Write-Text "$other\src\app.cs" 'program'
+    $global:built = Save-Commit $other 'Build'
+
+    foreach ($name in $packages) { Write-Text "$remote\$name" "content of $name" }
+    Write-Text "$remote\SHA256SUMS.txt" (($packages | ForEach-Object { "$(Get-Sha "$remote\$_")  $_`n" }) -join '')
+
+    # The real checklist, filled in.
+    $today = Get-Date -Format yyyy-MM-dd
+    $text = [IO.File]::ReadAllText("$source\docs\HARDWARE-CHECKLIST.md").Replace("`r`n", "`n")
+    $text = [regex]::Replace($text, '(?m)^Approved for release: .*$', 'Approved for release: 1.0.0')
+    $text = [regex]::Replace($text, '(?m)^Tested file: .*\n', '')
+    $files = ($packages | ForEach-Object { "`nTested file: $(Get-Sha "$remote\$_")  $_" }) -join ''
+    $text = [regex]::Replace($text, '(?m)^Tested files were built from: .*$', "Tested files were built from: $global:built$files")
+    $text = [regex]::Replace($text, '(?m)^(\| \d+ \| [^|]+ \|) [^|]* \|', "`$1 Passed, $today, test equipment |")
+    Write-Text "$other\docs\HARDWARE-CHECKLIST.md" $text
+    [void](Save-Commit $other 'Approve'); git -C $other push --quiet origin HEAD:main
+}
+function New-Case {
+    $case = Join-Path $root ([guid]::NewGuid().ToString('N').Substring(0, 8))
+    Copy-Item $template $case -Recurse -Force
+    $global:remote = "$case\assets"; $global:other = "$case\other"; $global:work = "$case\work"
+    $id = 0
+    $global:draft = [pscustomobject]@{
+        id = 7; draft = $true; prerelease = $false; tag_name = 'v1.0.0'; target_commitish = $global:built
+        assets = @(Get-ChildItem $global:remote | ForEach-Object { [pscustomobject]@{ id = ++$id; name = $_.Name; size = $_.Length; digest = "sha256:$(Get-Sha $_.FullName)"; updated_at = 'then' } })
+    }
+    $global:releases = @($global:draft); $global:tags = @(); $global:reads = 0; $global:onRead = @{}
+}
+# The run starts here: this is the copy of the source it works with until the end.
+function Start-Run { Copy-Item $global:other $global:work -Recurse -Force }
+function Invoke-Gate {
+    Push-Location $global:work
+    try { @(& "$global:work\.github\scripts\verify-draft.ps1" -Version 1.0.0 -Folder "$(Split-Path $global:work)\download")[-1] } catch { "REFUSED: $($_.Exception.Message)" } finally { Pop-Location }
+}
+function Test-Gate($name, $expected, [scriptblock]$before = {}, [scriptblock]$whileWaiting = {}) {
+    New-Case; & $before; Start-Run; & $whileWaiting
+    $answer = Invoke-Gate
+    $ok = $answer -match $expected
+    if (-not $ok) { $global:failed++ }
+    "$(if ($ok) { 'PASS' } else { 'FAIL' })  $name -> $answer"
+}
+$allowed = '^The draft of 1\.0\.0 may be published'
+
+try {
+    New-Item -ItemType Directory -Force $root | Out-Null
+    New-Template
+    Test-Gate 'Everything in order' $allowed
+    Test-Gate 'Windows 10 not claimed' $allowed { Push-Change { Edit-Checklist $args[0] '(\| Windows 10 \|) [^|]+' '$1 Not claimed ' } }
+    Test-Gate 'Texts and tests newer than the packages' $allowed { Push-Change { Write-Text "$($args[0])\README.md" 'new'; Write-Text "$($args[0])\tests\new.cs" 'new' } }
+
+    # While the approval is pending
+    Test-Gate 'A passed check is reopened while waiting' '^REFUSED: main has changed.*HARDWARE-CHECKLIST' {} { Push-Change { Edit-Checklist $args[0] '(reports as fixed \|) [^|]+' '$1 Failed ' } }
+    Test-Gate 'The approval is withdrawn while waiting' '^REFUSED: main has changed.*HARDWARE-CHECKLIST' {} { Push-Change { Edit-Checklist $args[0] 'release: 1\.0\.0' 'release: none' } }
+    Test-Gate 'The program changes while waiting' '^REFUSED: main has changed.*src/app\.cs' {} { Push-Change { Write-Text "$($args[0])\src\app.cs" 'other' } }
+    Test-Gate 'A package is replaced while waiting' "^REFUSED: Pathly-1\.0\.0-Setup-x64\.exe isn't the file that was tested" {} { Update-Asset $packages[2] 'other' }
+    Test-Gate 'Another file is added while waiting' '^REFUSED: The draft has missing or unexpected files: extra\.exe' {} { Write-Text "$remote\extra.exe" 'x'; $draft.assets += [pscustomobject]@{ id = 99; name = 'extra.exe'; size = 1; digest = 'x'; updated_at = 'now' } }
+    Test-Gate 'The draft points to another commit' '^REFUSED: The draft was built from' {} { $draft.target_commitish = 'f' * 40 }
+    Test-Gate 'The version is released by hand while waiting' '^REFUSED: v1\.0\.0 has already been released' {} { $global:tags = @('refs/tags/v1.0.0') }
+    Test-Gate 'main changes during the last check' '^REFUSED: main changed during these checks' {} { $global:onRead[1] = { Push-Change { Edit-Checklist $args[0] 'release: 1\.0\.0' 'release: none' } } }
+    Test-Gate 'The draft changes during the last check' '^REFUSED: The draft changed during these checks' {} { $global:onRead[2] = { Update-Asset $packages[0] 'other' } }
+
+    # The checklist
+    Test-Gate 'A passed check becomes incomplete' "^REFUSED: These checks on real equipment aren't done: 2 External" { Push-Change { Edit-Checklist $args[0] '(reports as fixed \|) [^|]+' '$1 Simulated, open ' } }
+    Test-Gate 'Passed without date and equipment' "^REFUSED: These checks.*3 Network" { Push-Change { Edit-Checklist $args[0] '(\| Network share \|) [^|]+' '$1 Passed over loopback ' } }
+    Test-Gate 'Passed, but partly open' "^REFUSED: These checks.*3 Network" { Push-Change { Edit-Checklist $args[0] '(\| Network share \| [^|]+) \|' '$1, NAS open |' } }
+    Test-Gate 'An empty result' "^REFUSED: These checks.*10 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1  ' } }
+    Test-Gate 'Not claimed for anything but Windows 10' "^REFUSED: These checks.*10 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1 Not claimed ' } }
+    Test-Gate 'A check is missing' '^REFUSED: The checklist must contain the checks 1 to 12' { Push-Change { Edit-Checklist $args[0] '(?m)^\| 7 .*\n' '' } }
+    Test-Gate 'A check from before the packages were built' '^REFUSED: These checks are dated before.*1 USB' { Push-Change { Edit-Checklist $args[0] '(\| 1 \| [^|]+ \| Passed,) \d{4}' '$1 2020' } }
+    Test-Gate 'No approval' '^REFUSED: .*does not approve 1\.0\.0' { Push-Change { Edit-Checklist $args[0] 'release: 1\.0\.0' 'release: none' } }
+
+    # Source and files
+    Test-Gate 'The program is newer than the packages' '^REFUSED: Changed since the packages were built.*src/app\.cs' { Push-Change { Write-Text "$($args[0])\src\app.cs" 'other' } }
+    Test-Gate 'A workflow is newer than the packages' '^REFUSED: Changed since the packages were built.*\.github/workflows/ci\.yml' { Push-Change { Write-Text "$($args[0])\.github\workflows\ci.yml" 'other' } }
+    Test-Gate 'The checklist names another commit' "^REFUSED: The draft was built from" { $approve = git -C $other rev-parse HEAD; Push-Change { Edit-Checklist $args[0] 'built from: [0-9a-f]{40}' "built from: $approve" } }
+    Test-Gate 'The checklist names an unknown commit' "^REFUSED: The commit f{40} from the checklist doesn't exist" { Push-Change { Edit-Checklist $args[0] 'built from: [0-9a-f]{40}' "built from: $('f' * 40)" } }
+    Test-Gate 'Package and SHA256SUMS.txt replaced together' "^REFUSED: Pathly-1\.0\.0-Portable-x64\.zip isn't the file that was tested" {} {
+        $old = Get-Sha "$remote\$($packages[0])"; Update-Asset $packages[0] 'other'
+        Update-Asset 'SHA256SUMS.txt' ([IO.File]::ReadAllText("$remote\SHA256SUMS.txt").Replace($old, (Get-Sha "$remote\$($packages[0])")))
+    }
+    Test-Gate 'A wrong checksum in SHA256SUMS.txt' "^REFUSED: Pathly-1\.0\.0-Portable-x64\.zip doesn't match SHA256SUMS\.txt" {} { Update-Asset 'SHA256SUMS.txt' ([IO.File]::ReadAllText("$remote\SHA256SUMS.txt").Replace((Get-Sha "$remote\$($packages[0])"), '0' * 64)) }
+    Test-Gate 'GitHub has another checksum' "^REFUSED: Pathly-1\.0\.0-Setup-x64\.exe doesn't match the checksum GitHub has" {} { ($draft.assets | Where-Object name -eq $packages[2]).digest = "sha256:$('0' * 64)" }
+    Test-Gate 'Two drafts of the same version' '^REFUSED: There must be exactly one draft of 1\.0\.0, but there are 2' {} { $global:releases = @($draft, $draft) }
+    Test-Gate 'No draft' '^REFUSED: There must be exactly one draft of 1\.0\.0, but there are 0' {} { $global:releases = @() }
+
+    # The workflows themselves: one way to publish, behind the approval, right after the checks.
+    function Test-That($name, $ok) { if (-not $ok) { $global:failed++ }; "$(if ($ok) { 'PASS' } else { 'FAIL' })  $name" }
+    $workflows = @{}; Get-ChildItem "$source\.github\workflows" | ForEach-Object { $workflows[$_.Name] = [IO.File]::ReadAllText($_.FullName).Replace("`r`n", "`n") }
+    $release = $workflows['release.yml']; $publish = $release.Substring($release.IndexOf("`n  publish:`n")); $rest = $release.Substring(0, $release.Length - $publish.Length)
+    Test-That 'Publishing needs the approved environment and passing checks' ($publish -match "(?m)^    environment: release\b" -and $publish -match "(?m)^    needs: checks$" -and $rest -match "(?ms)^  checks:.+?needs: gate$")
+    Test-That 'The last check runs before publishing, in the same job, and can''t be ignored' ($publish -match '(?s)verify-draft\.ps1 -Version \$env:VERSION -Folder draft\n.+--draft=false' -and $publish -notmatch 'continue-on-error|always\(\)|failure\(\)|\|\| ')
+    Test-That 'Nothing else in the workflows publishes' (([regex]::Matches(($workflows.Values -join "`n"), 'draft=false')).Count -eq 1 -and $rest -match 'gh release create .+ --draft ' -and ([regex]::Matches(($workflows.Values -join "`n"), 'gh release (create|edit)|gh api -X|--method')).Count -eq 2)
+    Test-That 'Only the release workflow may write' (@($workflows.Keys | Where-Object { $_ -ne 'release.yml' -and $workflows[$_] -match 'contents: write|write-all' }).Count -eq 0)
+}
+finally {
+    if (Test-Path $root) { Get-ChildItem $root -Recurse -Force -File | ForEach-Object { $_.IsReadOnly = $false }; Remove-Item $root -Recurse -Force }
+}
+"$global:failed failed"
+exit $global:failed

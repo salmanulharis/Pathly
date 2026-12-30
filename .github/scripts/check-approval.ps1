@@ -1,5 +1,6 @@
 # Decides whether a version may be prepared as a draft or, with -Publish, made public.
-param([Parameter(Mandatory)][string]$Version, [switch]$Publish)
+# -NotBefore is the day the packages were built: a check from before then wasn't done with them.
+param([Parameter(Mandatory)][string]$Version, [switch]$Publish, [string]$NotBefore)
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "'$Version' is not a version number like 1.0.0." }
@@ -19,4 +20,7 @@ $hardware = & "$PSScriptRoot\hardware.ps1"
 if ($hardware.Approved -ne $Version) { throw "docs/HARDWARE-CHECKLIST.md does not approve $Version for release." }
 $missing = @($hardware.Checks | Where-Object { -not $_.IsDone })
 if ($missing) { throw "These checks on real equipment aren't done: $(($missing | ForEach-Object { "$($_.Number) $($_.What) ($($_.Result))" }) -join '; ')." }
+$tomorrow = [DateTime]::UtcNow.AddDays(1).ToString('yyyy-MM-dd')
+$misdated = @($hardware.Checks | Where-Object { $_.Date -and (($NotBefore -and $_.Date -lt $NotBefore) -or $_.Date -gt $tomorrow) })
+if ($misdated) { throw "These checks are dated before the packages were built, or in the future: $(($misdated | ForEach-Object { "$($_.Number) $($_.What) ($($_.Date))" }) -join '; ')." }
 "$Version is approved."

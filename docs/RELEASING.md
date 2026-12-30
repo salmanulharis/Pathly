@@ -8,20 +8,30 @@ Nothing is published automatically. A push to `main` builds and checks all packa
 
 The workflow builds and checks the packages and stores them in a draft release. Only people who can write to the repository can see or download it. There is no tag yet, and the website ignores it.
 
+3. Copy the commit and the three checksums from the summary of the run into [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md). They tie the approval to these files.
+
 ## 2. Test it
 1. Download the files from the draft and compare them with `SHA256SUMS.txt`.
 2. Work through [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md) with exactly these files, and record each result in the table.
-3. If something has to be fixed in the program, delete the draft and start again. Changes in `docs`, `website` and `README.md` are fine.
+3. If something has to be fixed in the program, delete the draft and start again. Changes in `docs`, `website`, `tests` and `README.md` are fine. Changes in `.github/workflows` are not: GitHub doesn't let a workflow publish a version whose workflow files differ from those in `main`.
 
 ## 3. Publish
 1. When every check is done, change the line in the checklist to `Approved for release: <version>`. Push to `main`.
-2. Run the workflow again with the same version and **publish**.
-3. When the checks have passed, the run waits. Open it, choose **Review deployments** and approve `release`.
-4. Remove the notice "There is no public download yet" from `README.md`.
+2. Run the workflow again with the same version and **publish**. Don't push anything until it has finished.
+3. When the checks have passed, the run waits. Set the rule "Release lock" to **Disabled** under **Settings > Rules > Rulesets**.
+4. Open the run, choose **Review deployments** and approve `release`.
+5. Set "Release lock" to **Active** again, whether the run succeeded or not.
+6. Remove the notice "There is no public download yet" from `README.md`.
 
-The workflow refuses if a check is still open, if the files in the draft have changed, or if the program's source has changed since they were built. Otherwise it makes the draft public and creates the tag `v<version>` on the commit it was built from. The website then offers the downloads by itself.
+After your approval, the workflow checks everything again. It refuses if
+- anything was pushed to `main` since the run was started, even a correction in the checklist,
+- a check isn't written as passed, or is older than the packages,
+- the draft, its files or its commit differ from what the checklist says,
+- the program's source has changed since the packages were built.
 
-**Don't press "Publish release" on the draft.** That would skip all these checks.
+Then start a new run. Otherwise it makes the draft public and creates the tag `v<version>` on the commit it was built from. The website then offers the downloads by itself.
+
+**Don't press "Publish release" on the draft.** That would skip all these checks. The rule "Release lock" stops it: while it is active, nobody can create a tag, and a release can't become public without one.
 
 | File | |
 |---|---|
