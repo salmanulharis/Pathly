@@ -1,14 +1,16 @@
 # Checks that need real hardware or accounts
 
-A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. Change it only when the results are in the table.
+A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. It also refuses while a result in the table says "open" or "Failed". The table is copied into the text of the release.
 
 Approved for release: none
 
 If a single item is ever deleted without appearing in the Recycle Bin, stop the release.
 
-**Passed**: on real equipment. **Failed**. **Simulated**: the logic was tested with controlled input. **Open**: still to be done on real equipment.
+How to write a result: **Passed**, with the date and the equipment. **Failed**. **Not claimed**, for Windows 10 only, if it stays untested and nothing says that it is supported. The words **Simulated** (the logic was tested with controlled input) and **open** (still to be done on real equipment) disappear once a check is done.
 
-The table shows the state for 0.5.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive.
+Test the files from the draft release, not a build of your own: they are the ones that get published.
+
+The table shows the state for 1.0.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive.
 
 | # | Check | Result | What was done, and what remains |
 |---|---|---|---|

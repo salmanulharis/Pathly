@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.0.0
+
+The first stable version of Pathly, a small Windows app for lists of files. Paste paths, folders or links, see what really exists, and act on the ones you pick.
+
+- **Check a whole list at once**: local files, network folders, relative paths and web links, from pasted text, dropped files, TXT or CSV.
+- **Select** everything that was found, or search, filter, sort and pick.
+- **Copy, move, download** or drag the files out. Before a file is replaced you see both versions, and a copy that would leave something out is announced before it starts.
+- **Delete to the Recycle Bin only.** Pathly asks first, never deletes permanently, and refuses when recycling isn't certain.
+- **Locate missing files** by name in a folder you choose.
+- **Export** the results, or copy paths and names as text.
+
+The functions are the same as in 0.5.0.
+
 ## 0.5.0
 
 The first version with public source code. The functions are the same as in 0.4.0.
