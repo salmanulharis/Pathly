@@ -8,7 +8,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using Pathly.Controls;
 using Pathly.Core.Input;
 using Pathly.Services;
 using Pathly.ViewModels;
@@ -75,6 +74,10 @@ public partial class MainWindow : Window
             ThemeService.ApplyFrame(this);
             IconService.LargeIcons = VisualTreeHelper.GetDpi(this).DpiScaleX > 1;
         };
+        // Signing out, or an installer that wants to replace Pathly: Windows would end it in the middle of a file.
+        SessionEndingCancelEventHandler waitForFiles = (_, e) => e.Cancel |= _model.Operation is not null;
+        Application.Current.SessionEnding += waitForFiles;
+        Closed += (_, _) => Application.Current.SessionEnding -= waitForFiles;
         DpiChanged += (_, e) => IconService.LargeIcons = e.NewDpi.DpiScaleX > 1;
         Loaded += (_, _) =>
         {
@@ -130,7 +133,8 @@ public partial class MainWindow : Window
                 UpdateSortHeaders();
                 break;
             case nameof(MainViewModel.Notification):
-                NoticeDetails.IsChecked = false;
+                // A short explanation of a problem is shown at once; a long one on request.
+                NoticeDetails.IsChecked = _model.Notification is { Kind: NoticeKind.Error or NoticeKind.Partial, Details.Count: > 0 and <= 3 };
                 break;
         }
     }

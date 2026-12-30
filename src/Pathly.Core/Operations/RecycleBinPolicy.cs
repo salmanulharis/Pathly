@@ -21,16 +21,20 @@ public static class RecycleBinPolicy
     private const string NoBin = "This drive has no Recycle Bin, so this was not deleted.";
 
     /// <returns>Null when recycling is available, otherwise the reason it isn't.</returns>
-    public static string? WhyNotRecyclable(string path, CancellationToken ct = default)
+    /// <exception cref="OperationCanceledException">Cancelled while a folder was being measured.</exception>
+    public static string? WhyNotRecyclable(string path, CancellationToken ct = default) => WhyNotRecyclable(path, Gather, ct);
+
+    /// <param name="gather">Replaced by tests, to try limits without needing files of that size.</param>
+    internal static string? WhyNotRecyclable(string path, Func<string, BinFacts> gather, CancellationToken ct)
     {
         if (PathRelations.IsRoot(path) || IsMountPoint(path)) return "A whole drive or share can’t be deleted.";
-        if (Decide(Gather(path)) is { } reason) return reason;
+        if (Decide(gather(path)) is { } reason) return reason;
 
         // A junction or subst drive in the path can lead to a volume with different rules, so judge where it really is.
         // The item itself is not resolved: deleting a link removes the link, not what it points to.
         if (NativeMethods.FinalPath(Path.GetDirectoryName(path)!) is not { } realFolder) return "This location can’t be inspected, so this was not deleted.";
         var real = Path.Combine(realFolder, Path.GetFileName(path));
-        var facts = Gather(real);
+        var facts = gather(real);
         return Decide(facts) ?? (Measure(path, facts.Capacity!.Value, ct) switch
         {
             false => null,
@@ -46,7 +50,7 @@ public static class RecycleBinPolicy
         { OffByPolicy: true } => "The Recycle Bin is turned off by policy, so this was not deleted.",
         { OffForVolume: true } or { Capacity: 0 } => "The Recycle Bin is turned off for this drive, so this was not deleted.",
         { Unreadable: true } => "The Recycle Bin settings of this drive can’t be read, so this was not deleted.",
-        { Capacity: null } => "Windows hasn’t set a size for this drive’s Recycle Bin yet, so it isn’t certain this could be restored. It was not deleted. Open the Recycle Bin’s properties in Windows and choose OK once, then try again.",
+        { Capacity: null } => "Windows hasn’t recorded a size limit for this drive’s Recycle Bin, so it isn’t certain this could be restored. It was not deleted.",
         _ => null,
     };
 
@@ -62,31 +66,57 @@ public static class RecycleBinPolicy
 
         // External disks count as fixed. Windows gives them a Recycle Bin like any other, or this query fails.
         var root = mount.ToString();
-        var info = new NativeMethods.BinInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.BinInfo>() };
-        if (NativeMethods.SHQueryRecycleBinW(root, ref info) < 0) return new BinFacts(drive, false, false, false, null);
+        if (!HasBin(root, volume.ToString())) return new BinFacts(drive, false, false, false, null);
 
+        long? size = null;
+        try { size = new DriveInfo(root).TotalSize; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        var name = volume.ToString();
+        return Interpret(drive, name[name.IndexOf('{')..].TrimEnd('\\'), size, (machine, key, value) =>
+        {
+            using var opened = (machine ? Registry.LocalMachine : Registry.CurrentUser).OpenSubKey(key);
+            return opened?.GetValue(value);
+        });
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> BinSeen = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Windows goes through the whole Recycle Bin to answer this, so a "yes" is reused for a few seconds. The settings are always read again.</summary>
+    private static bool HasBin(string root, string volume)
+    {
+        if (BinSeen.TryGetValue(volume, out var seen) && Environment.TickCount64 - seen < 5000) return true;
+        var info = new NativeMethods.BinInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.BinInfo>() };
+        if (NativeMethods.SHQueryRecycleBinW(root, ref info) < 0) return false;
+        BinSeen[volume] = Environment.TickCount64;
+        return true;
+    }
+
+    /// <param name="read">Reads a registry value of this user or of the machine. Null if it doesn't exist.</param>
+    internal static BinFacts Interpret(DriveType drive, string volume, long? driveSize, Func<bool, string, string, object?> read)
+    {
         var unreadable = false;
-        long? Read(RegistryKey hive, string path, string value)
+        long? Number(bool machine, string key, string value)
         {
             try
             {
-                using var key = hive.OpenSubKey(path);
-                return key?.GetValue(value) is int number ? unchecked((uint)number) : null;
+                switch (read(machine, key, value))
+                {
+                    case null: return null;
+                    case int number: return unchecked((uint)number);
+                    default: unreadable = true; return null; // of a type Windows doesn't use here, so what it does with it is unknown
+                }
             }
             catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { unreadable = true; return null; }
         }
         const string policies = ExplorerKey + @"Policies\Explorer";
-        var byPolicy = Read(Registry.CurrentUser, policies, "NoRecycleFiles") == 1 || Read(Registry.LocalMachine, policies, "NoRecycleFiles") == 1;
-        var percent = Read(Registry.CurrentUser, policies, "RecycleBinSize") ?? Read(Registry.LocalMachine, policies, "RecycleBinSize");
-        var name = volume.ToString();
-        var key = $@"{ExplorerKey}Explorer\BitBucket\Volume\{name[name.IndexOf('{')..].TrimEnd('\\')}";
-        var megabytes = Read(Registry.CurrentUser, key, "MaxCapacity");
-        var off = Read(Registry.CurrentUser, key, "NukeOnDelete") == 1;
-        var capacity = megabytes << 20;
+        var byPolicy = Number(false, policies, "NoRecycleFiles") > 0 | Number(true, policies, "NoRecycleFiles") > 0;
+        var percent = Number(false, policies, "RecycleBinSize") ?? Number(true, policies, "RecycleBinSize");
+        var key = $@"{ExplorerKey}Explorer\BitBucket\Volume\{volume}";
+        var off = Number(false, key, "NukeOnDelete") > 0;
+        var capacity = Number(false, key, "MaxCapacity") << 20;
         if (percent is { } p && capacity is { } c)
         {
-            try { capacity = Math.Min(c, new DriveInfo(root).TotalSize / 100 * p); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { unreadable = true; }
+            if (p <= 100 && driveSize is { } size) capacity = Math.Min(c, size / 100 * p); else unreadable = true;
         }
         return new BinFacts(drive, true, byPolicy, off, capacity, unreadable);
     }
@@ -123,7 +153,8 @@ public static class RecycleBinPolicy
             foreach (var length in files)
             {
                 ct.ThrowIfCancellationRequested();
-                if ((total += length) >= limit) return true;
+                if (length >= limit - total) return true; // never adds up past the limit, so it can't overflow
+                total += length;
             }
             return unknown ? null : false;
         }

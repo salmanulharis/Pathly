@@ -96,4 +96,18 @@ public class InputParserTests
         var text = InputParser.Rewrite("C:\\keep\nC:\\GONE\n\"C:\\old\"\nhalf typed", e => e.Key == gone ? null : e.Key == moved ? @"D:\new" : e.Original);
         Assert.Equal(["C:\\keep", "D:\\new", "half typed"], text.Split(Environment.NewLine));
     }
+
+    /// <summary>With the prefix, Windows takes every character literally. Dropping it must never point at a different file.</summary>
+    [Theory]
+    [InlineData(@"\\?\C:\a\b.txt", @"C:\a\b.txt")]
+    [InlineData(@"\\?\UNC\server\share\b.txt", @"\\server\share\b.txt")]
+    [InlineData(@"\\?\C:\a\b.txt.", null)]
+    [InlineData(@"\\?\C:\a \b.txt", @"C:\a \b.txt")] // only the end of a path is trimmed
+    [InlineData(@"\\?\C:\a\..\b.txt", null)]
+    [InlineData(@"C:\a\..\b.txt", @"C:\b.txt")]
+    public void A_literal_path_is_never_turned_into_another_one(string text, string? expected)
+    {
+        var entry = InputParser.ParseEntry(text);
+        if (expected is null) Assert.Equal(EntryKind.Invalid, entry.Kind); else Assert.Equal(expected, entry.Value);
+    }
 }

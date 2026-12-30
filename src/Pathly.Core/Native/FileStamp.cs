@@ -6,6 +6,15 @@ namespace Pathly.Core.Native;
 /// <summary>What Windows uses to tell files apart, whatever they are called.</summary>
 internal readonly record struct FileId(ulong Volume, ulong High, ulong Low);
 
+/// <summary>Which item a path named when a decision about it was made. Its content may change since; what it is may not.</summary>
+internal sealed record ItemIdentity(FileId Id, bool IsDirectory, LinkState Link, string Folder)
+{
+    /// <returns>Null if any of it can't be established.</returns>
+    public static ItemIdentity? Of(string path) =>
+        FileStamp.Of(path) is { } item && Path.GetDirectoryName(path) is { } parent && NativeMethods.FinalPath(parent) is { } folder
+            ? new(item.Id, item.IsDirectory, item.Link, folder) : null;
+}
+
 /// <summary>
 /// Identifies one version of one file. The change time is kept by the file system itself and moves on every write, so it
 /// also reveals an edit that put the old size and modification date back. Reading it never opens the content.
@@ -26,12 +35,17 @@ internal sealed record FileStamp(FileId Id, long Size, long Modified, long Chang
         return new FileStamp(id, ((long)info.Data1.SizeLow << 32) | info.SizeLow, basic.Modified, basic.Changed, basic.Attributes & KindBits, tag);
     }
 
+    public bool IsDirectory => (Kind & (uint)FileAttributes.Directory) != 0;
+    public LinkState Link => NativeMethods.Classify(Kind, ReparseTag);
+
     /// <summary>What the path leads to, through any links.</summary>
     public static FileId? IdOf(string path)
     {
         using var handle = NativeMethods.OpenForIdentity(path);
         return Read(handle);
     }
+
+    public static FileId? IdOf(SafeFileHandle handle) => Read(handle);
 
     private static FileId? Read(SafeFileHandle handle)
     {

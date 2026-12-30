@@ -41,6 +41,8 @@ public class LocateAndListTests
         var (found, summary) = await Search(["a.txt"], t.Root);
         Assert.Equal([file], found);
         Assert.Equal((2, 2), (summary.Folders, summary.Links));
+        Directory.Delete(t.At("one", "loop")); // so that the folders can be removed afterwards
+        Directory.Delete(t.At("away"));
     }
 
     [Fact]

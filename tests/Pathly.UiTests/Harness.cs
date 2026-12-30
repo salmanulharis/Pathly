@@ -65,7 +65,11 @@ internal sealed class Harness
     }
 
     public Task Checked() => Until(() => !Model.IsChecking, "checking to finish");
-    public Task OperationDone() => Until(() => Model.Operation is null && !Model.IsChecking, "the operation to finish", 30);
+    public async Task OperationDone()
+    {
+        await Idle(); // answering a dialog starts the operation a moment later, not at once
+        await Until(() => Model.Operation is null && !Model.IsChecking, "the operation to finish", 30);
+    }
     public async Task DialogOpen()
     {
         try { await Until(() => Model.Dialog is not null, "a dialog"); }

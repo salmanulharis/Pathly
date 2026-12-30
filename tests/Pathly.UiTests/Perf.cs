@@ -10,7 +10,7 @@ namespace Pathly.UiTests;
 
 /// <summary>
 /// Measures the window with large, realistic lists of real files. Uses nothing newer than Phase 02 except by name, so
-/// that version can be measured with the same code. Scenarios: existing, mixed, missing, names, network, select, cycles, locate.
+/// that version can be measured with the same code. Scenarios: existing, mixed, missing, names, network, select, cycles, locate, plan.
 /// </summary>
 internal static class Perf
 {
@@ -32,6 +32,7 @@ internal static class Perf
                 case "select": await Select(); break;
                 case "cycles": await Cycles(); break;
                 case "locate": await Locate(); break;
+                case "plan": Plan(); break;
                 default: return 2;
             }
         }
@@ -216,6 +217,27 @@ internal static class Perf
         h.Window.Close();
 
         static int Threads() { using var me = Process.GetCurrentProcess(); return me.Threads.Count; }
+    }
+
+    /// <summary>What happens before a transfer or a deletion starts: nothing is copied, moved or deleted here.</summary>
+    private static void Plan()
+    {
+        var files = Existing(20000);
+        var many = files[..5000];
+        var target = Directory.CreateDirectory(Path.Combine(_folder, "target")).FullName;
+        foreach (var f in many.Take(1000)) File.WriteAllText(Path.Combine(target, Path.GetFileName(f)), "old");
+        void Measure(string what, Func<object?> work)
+        {
+            var times = new List<double>();
+            for (var i = 0; i < 5; i++) { var clock = Stopwatch.StartNew(); work(); times.Add(clock.Elapsed.TotalMilliseconds); }
+            Console.WriteLine($"{what,-62} median {Median(times),5:0}  slowest {times.Max(),5:0}");
+        }
+        var tree = Path.Combine(_folder, "files");
+        Measure("copy one folder with 20,000 files", () => Core.Operations.TransferPlanner.PlanFiles(Core.Operations.TransferKind.Copy, [tree], target));
+        Measure("move one folder with 20,000 files, same drive", () => Core.Operations.TransferPlanner.PlanFiles(Core.Operations.TransferKind.Move, [tree], target));
+        Measure("copy 5,000 single files, 1,000 with a conflict", () => Core.Operations.TransferPlanner.PlanFiles(Core.Operations.TransferKind.Copy, many, target));
+        Measure("check one folder with 20,000 files before deleting it", () => Core.Operations.RecycleBinPolicy.WhyNotRecyclable(tree));
+        Measure("check 200 single files before deleting them", () => many.Take(200).Count(f => Core.Operations.RecycleBinPolicy.WhyNotRecyclable(f) is null));
     }
 
     // ---------- Measuring ----------

@@ -56,10 +56,6 @@
         <Setter Property="Padding" Value="16,0"/>
         <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource AccentHover}"/></Trigger></Style.Triggers>
     </Style>
-    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource Primary}">
-        <Setter Property="Background" Value="{DynamicResource Danger}"/>
-        <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource DangerHover}"/></Trigger></Style.Triggers>
-    </Style>
     <Style x:Key="IconButton" TargetType="ButtonBase" BasedOn="{StaticResource ButtonBase}">
         <Setter Property="Width" Value="32"/>
         <Setter Property="Padding" Value="0"/>

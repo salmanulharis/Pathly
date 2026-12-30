@@ -191,14 +191,41 @@ public class SafetyTests
         Directory.Delete(t.At("dest"));
     }
 
-    [Fact]
+    /// <summary>Creating links to files needs Developer Mode or an administrator.</summary>
+    private sealed class FileLinkFactAttribute : FactAttribute
+    {
+        public FileLinkFactAttribute()
+        {
+            using var t = new TempFolder();
+            try { File.CreateSymbolicLink(t.At("link"), t.File("file")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Skip = "This account may not create symbolic links."; }
+        }
+    }
+
+    [FileLinkFact]
+    public async Task A_link_to_a_file_is_copied_with_its_content_but_never_moved_over_another_file()
+    {
+        using var t = new TempFolder();
+        var target = t.File("target.txt", "content");
+        t.File(@"dest\link.txt", "old"); t.Folder("fresh");
+        File.CreateSymbolicLink(t.At("link.txt"), target);
+        AssertAll(OutcomeState.Succeeded, await Transfer(TransferKind.Copy, t.At("fresh"), [t.At("link.txt")]));
+        Assert.Equal(("content", null), (File.ReadAllText(t.At("fresh", "link.txt")), new FileInfo(t.At("fresh", "link.txt")).LinkTarget));
+        AssertAll(OutcomeState.Skipped, await Transfer(TransferKind.Move, t.At("dest"), [t.At("link.txt")], (c, _) => { Assert.False(c.CanReplace); return new(ConflictChoice.Replace, false); }));
+        Assert.Equal("old", File.ReadAllText(t.At("dest", "link.txt")));
+        if (OverLoopback(t.At("fresh")) is not { } share) return;
+        t.Folder("empty");
+        var r = await Transfer(TransferKind.Move, share[..^5] + "empty", [t.At("link.txt")]);
+        Assert.Contains("can’t be moved to another drive", Assert.Single(r).Message);
+        Assert.NotNull(new FileInfo(t.At("link.txt")).LinkTarget);
+    }
+
+    [FileLinkFact]
     public async Task A_file_link_at_the_destination_cannot_be_replaced()
     {
         using var t = new TempFolder();
         string a = t.File("a.txt", "new"), precious = t.File("precious.txt", "precious");
         t.Folder("dest");
-        try { File.CreateSymbolicLink(t.At("dest", "a.txt"), precious); }
-        catch (IOException) { return; } // needs Developer Mode or an administrator
+        File.CreateSymbolicLink(t.At("dest", "a.txt"), precious);
         AssertAll(OutcomeState.Skipped, await Transfer(TransferKind.Copy, t.At("dest"), [a], (c, _) =>
         {
             Assert.True(c is { Kind: ConflictKind.Mismatch, InvolvesLink: true, CanReplace: false });
@@ -217,6 +244,143 @@ public class SafetyTests
         Assert.True(await TransferPlanner.ResolveConflictsAsync(plan, (_, _) => Task.FromResult<ConflictDecision?>(new(ConflictChoice.Replace, false))));
         Assert.Equal(OutcomeState.Skipped, Assert.Single(plan.Settled).State);
         Assert.Empty(plan.Items);
+    }
+
+    [Fact]
+    public void Two_missing_identities_never_prove_that_a_folder_is_the_same()
+    {
+        FileId a = new(1, 0, 2), b = new(1, 0, 3);
+        FolderPlace none = new(null, null), pathOnly = new(null, @"X:\dest"), full = new(a, @"X:\dest");
+        Assert.Equal(PlaceState.Unverifiable, none.Compare(none));
+        Assert.Equal(PlaceState.Unverifiable, pathOnly.Compare(pathOnly));
+        Assert.Equal(PlaceState.Changed, pathOnly.Compare(new(null, @"X:\other")));
+        Assert.Equal(PlaceState.Changed, pathOnly.Compare(none));
+        Assert.Equal(PlaceState.Changed, full.Compare(none)); // it could be identified before
+        Assert.Equal(PlaceState.Changed, full.Compare(pathOnly));
+        Assert.Equal(PlaceState.Changed, full.Compare(new(b, @"X:\dest")));
+        Assert.Equal(PlaceState.Changed, full.Compare(new(a, @"X:\other")));
+        Assert.Equal(PlaceState.Verified, full.Compare(new(a, @"x:\DEST")));
+        Assert.Contains("wasn’t checked", new TransferPlan(TransferKind.Copy, @"C:\").WhyNotInto(@"C:\", replacing: false));
+    }
+
+    [Theory]
+    [InlineData(TransferKind.Copy)]
+    [InlineData(TransferKind.Move)]
+    public async Task Where_the_destination_has_no_identity_files_are_added_but_never_replaced(TransferKind kind)
+    {
+        using var t = new TempFolder();
+        string clash = t.File("clash.txt", "new"), free = t.File("free.txt", "new");
+        t.File(@"dest\clash.txt", "old");
+        var plan = TransferPlanner.PlanFiles(kind, [clash, free], t.At("dest"));
+        await TransferPlanner.ResolveConflictsAsync(plan, (_, _) => Task.FromResult<ConflictDecision?>(new(ConflictChoice.Replace, false)));
+        plan.Remember(t.At("dest"), new FolderPlace(null, NativeMethods.FinalPath(t.At("dest")))); // as some network drives and RAM disks answer
+        var r = (await ShellFileOperations.TransferAsync(plan, null, default)).Outcomes;
+        Assert.Equal(OutcomeState.Succeeded, r.Single(o => o.Source == free).State);
+        Assert.Equal(OutcomeState.Failed, r.Single(o => o.Source == clash).State);
+        Assert.Equal(("old", "new"), (File.ReadAllText(t.At("dest", "clash.txt")), File.ReadAllText(clash)));
+    }
+
+    [Fact]
+    public async Task A_folder_inside_a_merge_that_is_swapped_receives_nothing_and_keeps_what_it_had()
+    {
+        using var t = new TempFolder();
+        t.File(@"src\box\in\a.txt", "new"); t.File(@"src\box\b.txt", "new"); t.File(@"dest\box\in\only here.txt", "keep");
+        var plan = TransferPlanner.PlanFiles(TransferKind.Move, [t.At("src", "box")], t.At("dest"));
+        await TransferPlanner.ResolveConflictsAsync(plan, (c, _) => Task.FromResult(Decide(c, default)));
+        Directory.Move(t.At("dest", "box", "in"), t.At("in away"));
+        t.File(@"dest\box\in\somebody else's.txt", "theirs");
+        var outcome = Assert.Single((await ShellFileOperations.TransferAsync(plan, null, default)).Outcomes);
+        Assert.Equal((OutcomeState.Failed, true), (outcome.State, outcome.StillToMove));
+        Assert.Equal(["somebody else's.txt"], Directory.GetFiles(t.At("dest", "box", "in")).Select(Path.GetFileName));
+        Assert.True(File.Exists(t.At("src", "box", "in", "a.txt")) && File.Exists(t.At("in away", "only here.txt")) && File.Exists(t.At("dest", "box", "b.txt")));
+    }
+
+    [Fact]
+    public async Task A_destination_that_disappears_fails_without_touching_the_sources()
+    {
+        using var t = new TempFolder();
+        var source = t.File("a.txt", "a");
+        var plan = TransferPlanner.PlanFiles(TransferKind.Move, [source], t.Folder("dest"));
+        Directory.Delete(t.At("dest"));
+        AssertAll(OutcomeState.Failed, (await ShellFileOperations.TransferAsync(plan, null, default)).Outcomes);
+        Assert.True(File.Exists(source) && !Directory.Exists(t.At("dest")));
+    }
+
+    // ---------- Moving to another volume ----------
+
+    /// <summary>
+    /// This PC's own drive reached through its built-in share. To Windows that is another volume, so it copies and then deletes,
+    /// over the real network file system. Only this test's disposable folder is used.
+    /// </summary>
+    private static string? OverLoopback(string path)
+    {
+        var share = $@"\\localhost\{path[0]}${path[2..]}";
+        return Directory.Exists(share) ? share : null;
+    }
+
+    private sealed class LoopbackFactAttribute : FactAttribute
+    {
+        public LoopbackFactAttribute() { if (OverLoopback(Path.GetTempPath()) is null) Skip = @"\\localhost\C$ isn't available. It needs an administrator account and file sharing."; }
+    }
+
+    [LoopbackFact]
+    public async Task Moving_to_another_volume_only_removes_what_arrived()
+    {
+        using var t = new TempFolder();
+        t.File(@"box\one.txt", "1"); t.File(@"box\deep\three.txt", "3"); t.Folder("dest");
+        var locked = t.File(@"box\deep\locked.txt", "2");
+        var dest = OverLoopback(t.At("dest"))!;
+        Assert.False(PathRelations.AreOnSameVolume(t.Root, dest));
+        Assert.True(PathRelations.AreSameItem(t.At("dest"), dest));
+        ItemOutcome first;
+        using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            first = Assert.Single(await Transfer(TransferKind.Move, dest, [t.At("box")]));
+        Assert.Equal((OutcomeState.Failed, true), (first.State, first.StillToMove));
+        Assert.Equal("2", File.ReadAllText(locked));
+        Assert.Equal(("1", "3"), (File.ReadAllText(t.At("dest", "box", "one.txt")), File.ReadAllText(t.At("dest", "box", "deep", "three.txt"))));
+        AssertAll(OutcomeState.Succeeded, await Transfer(TransferKind.Move, dest, [t.At("box")], (c, _) => Decide(c, default)));
+        Assert.Equal("2", File.ReadAllText(t.At("dest", "box", "deep", "locked.txt")));
+        Assert.False(Directory.Exists(t.At("box")));
+    }
+
+    [LoopbackFact]
+    public async Task Links_and_unreadable_contents_stop_a_move_to_another_volume()
+    {
+        using var t = new TempFolder();
+        t.File(@"linked\a.txt"); t.File(@"plain\a.txt"); t.File(@"real\precious.txt", "precious"); t.File(@"hidden\in\a.txt"); t.Folder("dest");
+        Junction(t.At("linked", "out"), t.At("real"));
+        Junction(t.At("top"), t.At("real"));
+        var dest = OverLoopback(t.At("dest"))!;
+        var inner = new DirectoryInfo(t.At("hidden", "in"));
+        System.Security.AccessControl.FileSystemAccessRule deny = new(System.Security.Principal.WindowsIdentity.GetCurrent().User!, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny);
+        var rules = inner.GetAccessControl();
+        rules.AddAccessRule(deny);
+        inner.SetAccessControl(rules);
+        List<ItemOutcome> r;
+        try { r = await Transfer(TransferKind.Move, dest, [t.At("linked"), t.At("top"), t.At("hidden"), t.At("plain")]); }
+        finally { rules.RemoveAccessRule(deny); inner.SetAccessControl(rules); }
+        string? Message(string name) => r.Single(o => o.Source == t.At(name)).Message;
+        Assert.Contains("lost on another drive", Message("linked"));
+        Assert.Contains("can’t be moved to another drive", Message("top"));
+        Assert.Contains("can’t be inspected", Message("hidden"));
+        Assert.Equal(OutcomeState.Succeeded, r.Single(o => o.Source == t.At("plain")).State);
+        Assert.Equal(["plain"], Directory.GetDirectories(t.At("dest")).Select(Path.GetFileName));
+        Assert.True(File.Exists(t.At("hidden", "in", "a.txt")) && File.Exists(t.At("linked", "out", "precious.txt")));
+        Directory.Delete(t.At("linked", "out")); Directory.Delete(t.At("top"));
+    }
+
+    [LoopbackFact]
+    public async Task Cancelling_a_move_to_another_volume_loses_nothing()
+    {
+        using var t = new TempFolder();
+        for (var i = 0; i < 200; i++) t.File($@"box\{i:000}.txt", i.ToString());
+        t.Folder("dest");
+        var dest = OverLoopback(t.At("dest"))!;
+        using var cts = new CancellationTokenSource();
+        var r = await Transfer(TransferKind.Move, dest, [t.At("box")], null, cts.Token, p => { if (p.Fraction > 0.2) cts.Cancel(); });
+        Assert.NotEqual(OutcomeState.Failed, Assert.Single(r).State);
+        for (var i = 0; i < 200; i++)
+            Assert.Contains(new[] { t.At("box", $"{i:000}.txt"), t.At("dest", "box", $"{i:000}.txt") }, p => File.Exists(p) && File.ReadAllText(p) == i.ToString());
     }
 
     // ---------- Links ----------
@@ -238,11 +402,28 @@ public class SafetyTests
         using var t = new TempFolder();
         Assert.Equal(LinkState.Unknown, NativeMethods.LinkStateOf(t.At("gone")));
         Assert.Equal(LinkState.NotLink, NativeMethods.LinkStateOf(t.Root));
-        Assert.NotNull(TransferPlanner.JudgeLinks(false, LinkState.Unknown, 0, out _));
-        Assert.Contains("lost on another drive", TransferPlanner.JudgeLinks(true, LinkState.NotLink, 2, out _));
-        Assert.Contains("can’t be moved to another drive", TransferPlanner.JudgeLinks(true, LinkState.Link, 0, out _));
-        Assert.Null(TransferPlanner.JudgeLinks(false, LinkState.NotLink, 1, out var note));
-        Assert.Contains("1 link", note);
+    }
+
+    /// <summary>"Couldn't look everywhere" is never read as "there are no links".</summary>
+    [Theory]
+    [InlineData(true, LinkState.NotLink, true, 0, 0, 0, null, null)]
+    [InlineData(true, LinkState.NotLink, true, 2, 0, 0, "lost on another drive", null)]
+    [InlineData(true, LinkState.NotLink, true, 0, 1, 0, "lost on another drive", null)]
+    [InlineData(true, LinkState.NotLink, true, 0, 0, 1, "can’t be inspected", null)]
+    [InlineData(true, LinkState.NotLink, false, 0, 0, 0, "can’t be inspected", null)]
+    [InlineData(true, LinkState.Link, true, 0, 0, 0, "can’t be moved to another drive", null)]
+    [InlineData(true, LinkState.Unknown, true, 0, 0, 0, "doesn’t recognise", null)]
+    [InlineData(false, LinkState.Unknown, true, 0, 0, 0, "doesn’t recognise", null)]
+    [InlineData(false, LinkState.NotLink, true, 0, 0, 0, null, null)]
+    [InlineData(false, LinkState.NotLink, true, 0, 3, 0, null, null)] // linked files are copied with their content
+    [InlineData(false, LinkState.NotLink, true, 1, 0, 0, null, "1 link to another folder")]
+    [InlineData(false, LinkState.NotLink, true, 0, 0, 1, null, "1 special item")]
+    [InlineData(false, LinkState.NotLink, false, 0, 0, 0, null, "may be incomplete")]
+    internal void Links_and_unfinished_inspections_are_judged(bool crossesDrives, LinkState itself, bool complete, int folders, int files, int unrecognised, string? refusal, string? omission)
+    {
+        var actual = TransferPlanner.JudgeLinks(crossesDrives, itself, new LinkScan(complete, folders, files, unrecognised), out var omits);
+        if (refusal is null) Assert.Null(actual); else Assert.Contains(refusal, actual);
+        if (omission is null) Assert.Null(omits); else Assert.Contains(omission, omits);
     }
 
     [Fact]
@@ -252,13 +433,17 @@ public class SafetyTests
         t.File(@"src\box\a.txt"); t.File(@"other\o.txt", "o"); t.Folder("copy"); t.Folder("move"); t.Folder(@"merge\box");
         Junction(t.At("src", "box", "loop"), t.At("src"));
         Junction(t.At("src", "box", "out"), t.At("other"));
+        // Known before anything starts, so the user can be asked.
+        Assert.Contains("2 links to other folders", Assert.Single(TransferPlanner.PlanFiles(TransferKind.Copy, [t.At("src", "box")], t.At("copy")).Omissions).What);
+        Assert.Empty(TransferPlanner.PlanFiles(TransferKind.Move, [t.At("src", "box")], t.At("move")).Omissions);
         var copied = Assert.Single(await Transfer(TransferKind.Copy, t.At("copy"), [t.At("src", "box")]));
-        Assert.Equal(OutcomeState.Succeeded, copied.State);
+        Assert.Equal((OutcomeState.Succeeded, true), (copied.State, copied.Omitted));
         Assert.Contains("2 links to other folders", copied.Message);
         Assert.Equal(["a.txt"], Directory.GetFiles(t.At("copy"), "*", SearchOption.AllDirectories).Select(Path.GetFileName));
 
         var merged = Assert.Single(await Transfer(TransferKind.Copy, t.At("merge"), [t.At("src", "box")], (c, _) => Decide(c, default)));
-        Assert.Contains("link to another folder and was left out", merged.Message);
+        Assert.Contains("link to another folder and is left out", merged.Message);
+        Assert.True(merged.Omitted);
         Assert.Equal(["a.txt"], Directory.GetFileSystemEntries(t.At("merge", "box")).Select(Path.GetFileName));
 
         var moved = Assert.Single(await Transfer(TransferKind.Move, t.At("move"), [t.At("src", "box")]));
@@ -303,6 +488,41 @@ public class SafetyTests
         Assert.Equal(("new", 1), (File.ReadAllText(file), Directory.GetFiles(t.Root).Length));
     }
 
+    [Fact]
+    public async Task Only_the_exact_temporary_file_is_ever_published_or_removed()
+    {
+        using var t = new TempFolder();
+        var mine = TemporaryFile.Create(t.Root, out var stream);
+        stream.Dispose();
+        File.Move(mine.Path, t.At("moved by someone.txt"));
+        File.WriteAllText(mine.Path, "theirs");
+        Assert.ThrowsAny<IOException>(() => mine.PublishAs(t.At("result.txt"), overwrite: true));
+        Assert.True(mine.CleanUp());
+        Assert.Equal("theirs", File.ReadAllText(mine.Path));
+        Assert.True(File.Exists(t.At("moved by someone.txt")) && !File.Exists(t.At("result.txt")));
+
+        var ordinary = TemporaryFile.Create(t.Root, out stream);
+        stream.Dispose();
+        Assert.True(ordinary.CleanUp());
+        Assert.False(File.Exists(ordinary.Path));
+        Assert.True(ordinary.CleanUp()); // nothing left to do
+
+        // The whole folder replaced while saving: what is there now belongs to someone else.
+        t.File(@"list\list.csv", "original");
+        string? unfinished = null;
+        await Assert.ThrowsAnyAsync<IOException>(() => SafeFile.WriteAsync(t.At("list", "list.csv"), async (s, _) =>
+        {
+            await s.WriteAsync(new byte[10]);
+            await s.DisposeAsync(); // Windows keeps a folder in place while a file in it is open
+            unfinished = Path.GetFileName(Directory.GetFiles(t.At("list"), "*.pathly-partial").Single());
+            Directory.Move(t.At("list"), t.At("list away"));
+            t.File(@"list\list.csv", "theirs"); t.File($@"list\{unfinished}", "theirs too");
+            throw new IOException("stopped");
+        }));
+        Assert.Equal(("theirs", "theirs too"), (File.ReadAllText(t.At("list", "list.csv")), File.ReadAllText(t.At("list", unfinished!))));
+        Assert.Equal("original", File.ReadAllText(t.At("list away", "list.csv")));
+    }
+
     // ---------- Selections ----------
 
     [Fact]
@@ -338,28 +558,7 @@ public class SafetyTests
     public void Settings_that_cannot_be_read_and_unknown_limits_block_recycling()
     {
         Assert.Contains("can’t be read", RecycleBinPolicy.Decide(new BinFacts(DriveType.Fixed, true, false, false, 100, Unreadable: true)));
-        Assert.Contains("hasn’t set a size", RecycleBinPolicy.Decide(new BinFacts(DriveType.Fixed, true, false, false, null)));
-    }
-
-    /// <summary>
-    /// Windows does not stop these itself. A sparse file has a huge size but takes no space; if the check failed, only this
-    /// disposable file would be lost.
-    /// </summary>
-    [Fact]
-    public async Task A_file_larger_than_the_recycle_bin_is_not_deleted()
-    {
-        using var t = new TempFolder();
-        string big = t.File("big.bin"), inside = t.File(@"folder\big.bin");
-        foreach (var file in new[] { big, inside })
-        {
-            Process.Start(new ProcessStartInfo("fsutil", $"sparse setflag \"{file}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!.WaitForExit();
-            using var s = File.OpenWrite(file);
-            s.SetLength(2L << 40);
-        }
-        var r = await ShellFileOperations.RecycleAsync([big, t.At("folder")], null, default);
-        AssertAll(OutcomeState.Failed, r);
-        Assert.All(r, o => Assert.Contains("larger than the Recycle Bin", o.Message));
-        Assert.True(File.Exists(big) && File.Exists(inside));
+        Assert.Contains("hasn’t recorded a size", RecycleBinPolicy.Decide(new BinFacts(DriveType.Fixed, true, false, false, null)));
     }
 
     [Fact]
@@ -374,6 +573,153 @@ public class SafetyTests
         Assert.True(File.Exists(a));
         RecycledFixtures.TakeBack(r);
         Assert.True(File.Exists(b));
+    }
+
+    // Everything about this PC's Recycle Bin is real except its size.
+    private static Func<string, CancellationToken, string?> Limit(long bytes, Action<string>? before = null, Action<string>? after = null) => (path, ct) =>
+    {
+        before?.Invoke(path);
+        var reason = RecycleBinPolicy.WhyNotRecyclable(path, _ => new BinFacts(DriveType.Fixed, true, false, false, bytes), ct);
+        after?.Invoke(path);
+        return reason;
+    };
+
+    /// <summary>Runs something once, right after the first check, which is when another program could interfere.</summary>
+    private static Func<string, CancellationToken, string?> Meanwhile(string target, Action change, long limit = 1 << 20)
+    {
+        var done = false;
+        return Limit(limit, after: path => { if (path == target && !done) { done = true; change(); } });
+    }
+
+    [Fact]
+    public async Task Items_larger_than_the_recycle_bin_are_refused_and_the_rest_is_still_recycled()
+    {
+        using var t = new TempFolder();
+        string big = t.File("big.bin", new string('x', 5000)), small = t.File("small.txt"), other = t.File(@"okay\in.txt");
+        t.File(@"folder\deep\big.bin", new string('x', 5000));
+        var r = await ShellFileOperations.RecycleAsync([big, small, t.At("folder"), t.At("okay")], null, Limit(4000), default);
+        Assert.All(r.Where(o => o.Source == big || o.Source == t.At("folder")), o => { Assert.Equal(OutcomeState.Failed, o.State); Assert.Contains("larger than the Recycle Bin", o.Message); });
+        Assert.All(r.Where(o => o.Source == small || o.Source == t.At("okay")), o => Assert.Equal(OutcomeState.Succeeded, o.State));
+        Assert.True(File.Exists(big) && File.Exists(t.At("folder", "deep", "big.bin")) && !File.Exists(small));
+        RecycledFixtures.TakeBack(r);
+        Assert.True(File.Exists(other));
+    }
+
+    [Fact]
+    public async Task A_folder_that_grows_after_the_first_check_is_not_deleted_and_the_others_are()
+    {
+        using var t = new TempFolder();
+        string a = t.Folder("a"), b = t.Folder("b"), c = t.File("c.txt");
+        t.File(@"a\deep\1.txt"); t.File(@"b\2.txt");
+        var r = await ShellFileOperations.RecycleAsync([b, a, c], null, Meanwhile(a, () => t.File(@"a\deep\big.bin", new string('x', 5000)), 4000), default);
+        var refused = r.Single(o => o.Source == a);
+        Assert.Equal(OutcomeState.Failed, refused.State);
+        Assert.Contains("larger than the Recycle Bin", refused.Message);
+        Assert.True(File.Exists(t.At("a", "deep", "big.bin")) && File.Exists(t.At("a", "deep", "1.txt")));
+        AssertAll(OutcomeState.Succeeded, r.Where(o => o.Source != a));
+        RecycledFixtures.TakeBack(r);
+    }
+
+    [Theory]
+    [InlineData("file becomes folder")]
+    [InlineData("folder becomes link")]
+    [InlineData("folder is swapped")]
+    [InlineData("file is swapped")]
+    [InlineData("parent leads elsewhere")]
+    public async Task Something_else_under_the_same_name_is_not_deleted(string what)
+    {
+        using var t = new TempFolder();
+        var precious = t.File(@"elsewhere\x\precious.txt", "precious");
+        var isFile = what.StartsWith("file");
+        var target = isFile ? t.File(@"p\x") : Path.GetDirectoryName(t.File(@"p\x\old.txt"))!;
+        var r = await ShellFileOperations.RecycleAsync([target], null, Meanwhile(target, () =>
+        {
+            if (what.StartsWith("parent")) { Directory.Move(t.At("p"), t.At("p away")); Junction(t.At("p"), t.At("elsewhere")); return; }
+            if (isFile) File.Move(target, t.At("away")); else Directory.Move(target, t.At("away"));
+            if (what == "file becomes folder") t.File(@"p\x\new.txt");
+            else if (what == "folder becomes link") Junction(target, t.At("elsewhere", "x"));
+            else if (what == "folder is swapped") t.File(@"p\x\old.txt");
+            else t.File(@"p\x");
+        }), default);
+        var outcome = Assert.Single(r);
+        Assert.Equal(OutcomeState.Failed, outcome.State);
+        Assert.Contains("replaced or changed into something else", outcome.Message);
+        Assert.True(Path.Exists(target));
+        Assert.Equal("precious", File.ReadAllText(precious));
+        foreach (var link in new[] { target, t.At("p") }) if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link);
+    }
+
+    [Fact]
+    public async Task An_item_that_disappears_or_can_no_longer_be_read_is_not_reported_as_deleted()
+    {
+        using var t = new TempFolder();
+        string gone = t.File("gone.txt"), locked = t.Folder("locked");
+        t.File(@"locked\inner\in.txt");
+        var r = await ShellFileOperations.RecycleAsync([gone], null, Meanwhile(gone, () => File.Move(gone, t.At("moved.txt"))), default);
+        Assert.Equal(OutcomeState.Failed, Assert.Single(r).State);
+        var inner = new DirectoryInfo(t.At("locked", "inner"));
+        var denied = inner.GetAccessControl();
+        denied.AddAccessRule(new(System.Security.Principal.WindowsIdentity.GetCurrent().User!, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny));
+        try { r = await ShellFileOperations.RecycleAsync([locked], null, Meanwhile(locked, () => inner.SetAccessControl(denied)), default); }
+        finally
+        {
+            var restored = inner.GetAccessControl();
+            restored.RemoveAccessRule(new(System.Security.Principal.WindowsIdentity.GetCurrent().User!, System.Security.AccessControl.FileSystemRights.ListDirectory, System.Security.AccessControl.AccessControlType.Deny));
+            inner.SetAccessControl(restored);
+        }
+        Assert.Equal(OutcomeState.Failed, Assert.Single(r).State);
+        Assert.Contains("can’t be read", r[0].Message);
+        Assert.True(File.Exists(t.At("locked", "inner", "in.txt")));
+    }
+
+    [Theory]
+    [InlineData(1)] // while measuring before anything starts
+    [InlineData(2)] // while measuring again, when Windows is about to delete
+    public async Task Cancelling_while_a_folder_is_measured_deletes_nothing(int during)
+    {
+        using var t = new TempFolder();
+        string folder = t.Folder("folder"), file = t.File("z.txt");
+        t.File(@"folder\in.txt");
+        using var cts = new CancellationTokenSource();
+        var measured = 0;
+        var r = await ShellFileOperations.RecycleAsync([folder, file], null, Limit(1 << 20, before: path => { if (path == folder && ++measured == during) cts.Cancel(); }), cts.Token);
+        AssertAll(OutcomeState.Cancelled, r);
+        Assert.Equal(during, measured);
+        Assert.True(File.Exists(t.At("folder", "in.txt")) && File.Exists(file));
+    }
+
+    /// <summary>Windows may report the long name of something that was selected by its short one. It must still be recognised and checked.</summary>
+    [Fact]
+    public async Task Items_named_by_their_short_name_are_checked_too()
+    {
+        using var t = new TempFolder();
+        t.File(@"a rather long folder name\a rather long file name.txt");
+        var shortPath = t.At("ARATHE~1", "ARATHE~1.TXT");
+        if (!File.Exists(shortPath)) return; // this drive doesn't create short names
+        var asked = 0;
+        var r = await ShellFileOperations.RecycleAsync([shortPath], null, (path, _) => { Assert.Equal(shortPath, path); return ++asked > 1 ? "stop" : null; }, default);
+        Assert.Equal((2, OutcomeState.Failed, "stop"), (asked, r[0].State, r[0].Message));
+        Assert.True(File.Exists(shortPath));
+        r = await ShellFileOperations.RecycleAsync([shortPath], null, default);
+        AssertAll(OutcomeState.Succeeded, r);
+        RecycledFixtures.TakeBack(r);
+    }
+
+    [Fact]
+    public void Recycle_bin_settings_of_an_unexpected_kind_or_size_block_recycling()
+    {
+        static string? With(params (string Name, object Value)[] values) =>
+            RecycleBinPolicy.Decide(RecycleBinPolicy.Interpret(DriveType.Fixed, "{id}", 1000L << 30, (machine, _, name) => machine ? null : values.FirstOrDefault(v => v.Name == name).Value));
+        Assert.Null(With(("MaxCapacity", 5000)));
+        Assert.Null(With(("MaxCapacity", 5000), ("NukeOnDelete", 0), ("RecycleBinSize", 10)));
+        Assert.Contains("hasn’t recorded a size", With());
+        Assert.Contains("turned off for this drive", With(("MaxCapacity", 5000), ("NukeOnDelete", 1)));
+        Assert.Contains("turned off by policy", With(("MaxCapacity", 5000), ("NoRecycleFiles", 1)));
+        Assert.Contains("can’t be read", With(("MaxCapacity", 5000), ("NukeOnDelete", "1")));
+        Assert.Contains("can’t be read", With(("MaxCapacity", 5000L)));
+        Assert.Contains("can’t be read", With(("MaxCapacity", 5000), ("NoRecycleFiles", new byte[] { 1 })));
+        Assert.Contains("can’t be read", With(("MaxCapacity", 5000), ("RecycleBinSize", -1)));
+        Assert.Contains("can’t be read", RecycleBinPolicy.Decide(RecycleBinPolicy.Interpret(DriveType.Fixed, "{id}", null, (_, _, name) => name == "NukeOnDelete" ? throw new UnauthorizedAccessException() : name == "MaxCapacity" ? 5 : null)));
     }
 
     [Fact]
@@ -471,6 +817,36 @@ public class SafetyTests
         AssertAll(OutcomeState.Succeeded, r);
         Assert.Contains("both were kept", r[0].Message);
         Assert.Equal(("mine, edited meanwhile", "delayed"), (File.ReadAllText(t.At("delayed.txt")), File.ReadAllText(t.At("delayed (2).txt"))));
+    }
+
+    [Fact]
+    public async Task A_download_into_a_folder_that_was_replaced_writes_nothing_there()
+    {
+        using var s = new TestServer();
+        using var t = new TempFolder();
+        t.File(@"dest\delayed.txt", "mine"); t.File(@"other\delayed.txt", "theirs");
+        var download = Download(t.At("dest"), ["/delayed.txt"], s, ConflictChoice.Replace);
+        await Task.Delay(200);
+        Directory.Move(t.At("dest"), t.At("dest away"));
+        Junction(t.At("dest"), t.At("other"));
+        var r = await download;
+        AssertAll(OutcomeState.Failed, r);
+        Assert.Equal(["theirs"], Directory.GetFiles(t.At("other")).Select(File.ReadAllText));
+        Assert.Equal(["mine"], Directory.GetFiles(t.At("dest away")).Select(File.ReadAllText));
+        Directory.Delete(t.At("dest"));
+    }
+
+    [Fact]
+    public async Task A_cancelled_download_keeps_the_existing_file_and_leaves_nothing_behind()
+    {
+        using var s = new TestServer();
+        using var t = new TempFolder();
+        t.File("trickle.bin", "mine");
+        using var cts = new CancellationTokenSource();
+        var plan = TransferPlanner.PlanDownloads([new TransferSource(s.Base + "/trickle.bin", "trickle.bin")], t.Root);
+        await TransferPlanner.ResolveConflictsAsync(plan, (_, _) => Task.FromResult<ConflictDecision?>(new(ConflictChoice.Replace, false)));
+        AssertAll(OutcomeState.Cancelled, await new Downloader(Run.Http).DownloadAsync(plan, p => { if (p.Done > 500_000) cts.Cancel(); }, cts.Token));
+        Assert.Equal(["mine"], Directory.GetFiles(t.Root).Select(File.ReadAllText));
     }
 
     private static Task<List<ItemOutcome>> Download(string folder, string[] paths, TestServer s, ConflictChoice choice) =>

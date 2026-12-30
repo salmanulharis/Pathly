@@ -1,0 +1,33 @@
+# Release notes
+
+## 0.4.0
+
+No new features. This version makes file operations safer, polishes the wording, and adds an installer.
+
+**Deleting**
+- Folders are checked as thoroughly as files immediately before Windows deletes them: what they are, where they really are, and whether they still fit in the Recycle Bin.
+- Anything that was replaced, turned into a link or became unreadable since the first check is left alone.
+- Recycle Bin settings of an unexpected kind count as unknown, and unknown means nothing is deleted.
+- The confirmation no longer promises that everything can be restored. It says what happens to items that can't be recycled.
+- Checking many files before deleting them is much faster.
+
+**Copying and moving**
+- A folder that can't be inspected completely is no longer moved to another drive.
+- A drive and a network share that leads to it are recognised as separate places, so links are checked there too.
+- If a copy would leave something out, Pathly asks before it starts and reports the copy as incomplete.
+- Links to files are never moved over another file or to another drive.
+- Files are replaced only where the destination folder can be positively identified.
+
+**Downloads and saving**
+- Only the exact temporary file that Pathly created is ever renamed or removed.
+
+**Window**
+- Cancelling an operation also removes a question it was about to ask. Closing the window while a question is open works the first time.
+- Signing out of Windows, or updating Pathly, waits for a running file operation.
+- Undo finds entries whose files were moved after the entries had left the list.
+- Short explanations of a problem are shown at once. Status colours are easier to read on selected rows.
+- `\\?\` paths that would mean a different item without that prefix are rejected instead of being changed.
+
+**Distribution**
+- New: an installer for the current user that needs no administrator rights.
+- File names contain the version, and checksums are provided.

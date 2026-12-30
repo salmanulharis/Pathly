@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -89,7 +88,7 @@ internal static class Shots
 
         h.Get<ToggleButton>("SettingsButton").IsChecked = true;
         h.Get<Popup>("SettingsPopup").StaysOpen = true;
-        await Save(h, Name("06-settings"), h.Get<Popup>("SettingsPopup"), alignRight: true);
+        await Save(h, Name("06-settings"), h.Get<Popup>("SettingsPopup"));
         h.Get<ToggleButton>("SettingsButton").IsChecked = false;
 
         h.Select(h.Model.Items[0], h.Model.Items[1]);
@@ -99,6 +98,41 @@ internal static class Shots
         await Save(h, Name("07-delete-confirmation"));
         h.Model.Dialog!.Dismiss();
         await Harness.Idle();
+
+        // Through this PC's own share, where there is no Recycle Bin: refused before anything happens.
+        var shared = new[] { lines[0], lines[1] }.Select(p => $@"\\localhost\{p[0]}${p[2..]}").ToArray();
+        if (File.Exists(shared[0]))
+        {
+            _ = h.Model.AddLines(shared);
+            await h.Checked();
+            var added = h.Model.Items.Where(i => i.FullText.StartsWith(@"\\", StringComparison.Ordinal)).ToArray();
+            h.Select(added);
+            await Harness.Idle();
+            h.Model.Delete.Execute(null);
+            await h.DialogOpen();
+            ((ConfirmDialog)h.Model.Dialog!).Confirm.Execute(null);
+            await h.OperationDone();
+            h.Get<ToggleButton>("NoticeDetails").IsChecked = true;
+            await Save(h, Name("26-delete-refused"));
+            h.Model.RemoveSelected.Execute(null);
+            h.Model.DismissNotice.Execute(null);
+        }
+
+        // A copy that would leave something out.
+        Make(@"Projects\Library\readme.txt");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd", $"/c mklink /J \"{At(@"Projects\Library\Shared")}\" \"{At(@"Projects\Shared")}\"") { CreateNoWindow = true })!.WaitForExit();
+        _ = h.Model.AddLines([At(@"Projects\Library")]);
+        await h.Checked();
+        h.Select(h.Item("Library"));
+        await Harness.Idle();
+        h.Model.CopyOrMoveTo(TransferKind.Copy, Directory.CreateDirectory(At("Copies")).FullName);
+        await h.DialogOpen();
+        await Save(h, Name("27-copy-would-be-incomplete"));
+        h.Model.Dialog!.Dismiss();
+        await h.OperationDone();
+        h.Model.RemoveSelected.Execute(null);
+        Directory.Delete(At(@"Projects\Library\Shared"));
+        h.Model.DismissNotice.Execute(null);
 
         // Conflicts: a folder first, then the files inside it.
         Make(@"Backup\Photography\cover-photo-high-resolution-export-with-a-very-long-descriptive-name-v12.jpeg", 610_000);
@@ -274,7 +308,7 @@ internal static class Shots
         second.Window.Close();
     }
 
-    private static async Task Save(Harness h, string name, Popup? popup = null, bool alignRight = false)
+    private static async Task Save(Harness h, string name, Popup? popup = null)
     {
         await Harness.Idle();
         await Task.Delay(180);

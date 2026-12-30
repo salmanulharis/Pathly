@@ -128,6 +128,7 @@ public static partial class InputParser
     private static PathEntry ParsePath(string original, string path, string? baseFolder = null)
     {
         path = path.Replace('/', '\\');
+        var isVerbatim = StartsWith(path, @"\\?\");
         if (StartsWith(path, @"\\?\UNC\")) path = @"\\" + path[8..];
         else if (StartsWith(path, @"\\?\")) path = path[4..];
         if (path.StartsWith(@"\\.\", StringComparison.Ordinal)) return Invalid(original, "Device paths aren’t supported.");
@@ -178,6 +179,8 @@ public static partial class InputParser
         }
         if (full.StartsWith(@"\\.\", StringComparison.Ordinal)) return Invalid(original, "This is a reserved Windows device name.");
         full = Path.TrimEndingDirectorySeparator(full);
+        // "\\?\C:\a." names a different file from "C:\a.", which Windows reads as "C:\a".
+        if (isVerbatim && full != Path.TrimEndingDirectorySeparator(path)) return Invalid(original, "Without its \\\\?\\ prefix this path would mean a different item, so it can’t be used here.");
         return new PathEntry(original, kind, full, PathKey(full));
     }
 

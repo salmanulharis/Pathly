@@ -34,7 +34,7 @@ public static class ShellFileOperations
                 foreach (var item in queue) outcomes[item.Source.Path] = Cancelled(item.Source.Path);
                 return;
             }
-            var misplaced = queue.Select(i => i.TargetFolder).Distinct(StringComparer.OrdinalIgnoreCase).Select(f => (Folder: f, Problem: plan.WhyNotInto(f)))
+            var misplaced = queue.Select(i => i.TargetFolder).Distinct(StringComparer.OrdinalIgnoreCase).Select(f => (Folder: f, Problem: plan.WhyNotInto(f, queue[0].Replace)))
                 .Where(f => f.Problem is not null).ToDictionary(f => f.Folder, f => f.Problem, StringComparer.OrdinalIgnoreCase);
             if (misplaced.Count > 0)
             {
@@ -47,20 +47,20 @@ public static class ShellFileOperations
             var monitor = new Monitor(queue.Select(i => i.Source.Path), ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = plan.Items.Count }))
             {
                 // Looked at again immediately before each replacement, not just when the user was asked.
-                Refuse = path => bySource[path] is var item && plan.WhyNotInto(item.TargetFolder) is { } moved ? moved : item.Replace ? WhyNotReplace(item) : null,
+                Refuse = path => bySource[path] is var item && plan.WhyNotInto(item.TargetFolder, item.Replace) is { } moved ? moved : item.Replace ? WhyNotReplace(item) : null,
             };
-            Perform(flags, monitor, (operation, path) =>
+            Perform(flags, monitor, (operation, path, source) =>
             {
                 var item = bySource[path];
                 if (!folders.TryGetValue(item.TargetFolder, out var folder)) folders[item.TargetFolder] = folder = Item(item.TargetFolder);
                 var name = item.TargetName == item.Source.Name ? null : item.TargetName;
-                if (plan.Kind == TransferKind.Move) operation.MoveItem(Item(path), folder, name, IntPtr.Zero);
-                else operation.CopyItem(Item(path), folder, name, IntPtr.Zero);
+                if (plan.Kind == TransferKind.Move) operation.MoveItem(source, folder, name, IntPtr.Zero);
+                else operation.CopyItem(source, folder, name, IntPtr.Zero);
             });
             queue = Settle(queue, i => i.Source.Path, monitor, item =>
             {
                 var outcome = monitor.OutcomeFor(item.Source.Path, item.TargetPath);
-                outcomes[item.Source.Path] = outcome is { State: OutcomeState.Succeeded, Message: null } ? outcome with { Message = item.Note } : outcome;
+                outcomes[item.Source.Path] = outcome.State == OutcomeState.Succeeded && item.Omits is not null ? outcome with { Message = item.Omits, Omitted = true } : outcome;
             });
         }
     }
@@ -124,6 +124,7 @@ public static class ShellFileOperations
             else outcomes.Add(new(root, OutcomeState.Succeeded, MergeNote(results, skipped), target)
             {
                 Incomplete = isMove && Directory.Exists(root),
+                Omitted = !isMove && results.Any(r => r.Omitted || r.Reason == SkipReason.Link),
             });
         }
         return new TransferResult(outcomes, moved);
@@ -149,14 +150,17 @@ public static class ShellFileOperations
             var (top, covered) = PathRelations.RemoveNested(paths);
             var outcomes = new List<ItemOutcome>();
             var queue = new List<string>();
+            var identities = new Dictionary<string, ItemIdentity>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in top)
             {
                 if (ct.IsCancellationRequested) { outcomes.Add(Cancelled(path)); continue; }
                 var probe = FileSystemProbe.Probe(path);
                 string? refusal;
                 if (probe.Status is not (Availability.Found or Availability.Folder)) refusal = probe.Detail ?? "The item is no longer available.";
+                else if (ItemIdentity.Of(path) is not { } identity) refusal = "This can’t be identified reliably, so it was not deleted.";
                 else
                 {
+                    identities[path] = identity;
                     try { refusal = policy(path, ct); }
                     catch (OperationCanceledException) { outcomes.Add(Cancelled(path)); continue; }
                 }
@@ -171,11 +175,10 @@ public static class ShellFileOperations
                 var done = total - queue.Count;
                 var monitor = new Monitor(queue, ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = total }))
                 {
-                    // A file may have grown since. Windows itself doesn't stop a file that is too large: it deletes it for good.
-                    Refuse = path => File.Exists(path) ? policy(path, CancellationToken.None) : null,
+                    Refuse = path => WhyNotDelete(path, identities[path], policy, ct),
                 };
                 Perform(Common | FileOperationFlags.NoConfirmation | FileOperationFlags.RecycleOnDelete | FileOperationFlags.WantNukeWarning, monitor,
-                    (operation, path) => operation.DeleteItem(Item(path), IntPtr.Zero));
+                    (operation, _, item) => operation.DeleteItem(item, IntPtr.Zero));
 
                 queue = Settle(queue, p => p, monitor, path => outcomes.Add(monitor.RecycleOutcomeFor(path)));
             }
@@ -193,9 +196,23 @@ public static class ShellFileOperations
             return outcomes;
         });
 
+    /// <summary>
+    /// Everything is established again right before Windows deletes an item, because Windows doesn't stop something that has
+    /// grown too large: it deletes it for good. Folders are measured again too. Nothing on a folder shows that something
+    /// deeper inside has changed, so there is no shortcut.
+    /// </summary>
+    private static string? WhyNotDelete(string path, ItemIdentity then, Func<string, CancellationToken, string?> policy, CancellationToken ct)
+    {
+        var probe = FileSystemProbe.Probe(path);
+        if (probe.Status == Availability.Missing) return "This was moved or deleted by something else in the meantime.";
+        if (probe.Status is not (Availability.Found or Availability.Folder) || ItemIdentity.Of(path) is not { } now)
+            return $"This can’t be inspected any more, so it was not deleted. {probe.Detail}".TrimEnd();
+        return now != then ? "This was replaced or changed into something else after it was checked, so it was not deleted." : policy(path, ct);
+    }
+
     private static ItemOutcome Cancelled(string path) => new(path, OutcomeState.Cancelled, "Cancelled.");
 
-    private static void Perform(FileOperationFlags flags, Monitor monitor, Action<IFileOperation, string> queue)
+    private static void Perform(FileOperationFlags flags, Monitor monitor, Action<IFileOperation, string, IShellItem> queue)
     {
         var operation = (IFileOperation)new FileOperationCoClass();
         try
@@ -206,7 +223,13 @@ public static class ShellFileOperations
             var queued = 0;
             foreach (var path in monitor.Paths)
             {
-                try { queue(operation, path); queued++; }
+                try
+                {
+                    var item = Item(path);
+                    monitor.Know(path, item);
+                    queue(operation, path, item);
+                    queued++;
+                }
                 catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException)
                 {
                     monitor.Fail(path, e.HResult);
@@ -239,7 +262,10 @@ public static class ShellFileOperations
         private readonly Lock _lock = new();
         private readonly List<string> _paths = paths.ToList();
         private readonly Dictionary<string, State> _states = paths.ToDictionary(p => p, _ => new State(), StringComparer.OrdinalIgnoreCase);
+        // The Shell may spell a path differently from the user, for example with long instead of short names.
+        private readonly Dictionary<string, string> _spellings = new(StringComparer.OrdinalIgnoreCase);
         private string? _current;
+        private bool _metUnexpectedItem;
         private int _overall, _completed;
         private long _done, _total;
 
@@ -247,6 +273,18 @@ public static class ShellFileOperations
         public bool HasRefusals { get; private set; }
         /// <summary>Asked just before each item is touched. A reason stops that item; the caller then resumes with the rest.</summary>
         public Func<string, string?>? Refuse { get; init; }
+
+        public void Know(string path, IShellItem item) { if (PathOf(item) is { } spelling) _spellings.TryAdd(spelling, path); }
+
+        /// <summary>The requested path a Shell item stands for, or null if it isn't one of them.</summary>
+        private string? Requested(string? path) => path is null ? null : _states.ContainsKey(path) ? path : _spellings.GetValueOrDefault(path);
+
+        /// <summary>The requested folder an item is inside of.</summary>
+        private string? OwnerOf(string? path)
+        {
+            for (var p = Path.GetDirectoryName(path); p is not null; p = Path.GetDirectoryName(p)) if (Requested(p) is { } owner) return owner;
+            return null;
+        }
 
         public bool WasAttempted(string path) => _states[path] is { } s && (s.Attempted || s.Result != 0);
         public void Fail(string path, int hresult) => _states[path].Result = hresult;
@@ -265,6 +303,7 @@ public static class ShellFileOperations
             if (s.Completed && s.Result >= Ok && s.Result != UserIgnored && !interrupted)
                 return new(source, OutcomeState.Succeeded, null, s.ResultPath ?? expectedTarget);
             if (ct.IsCancellationRequested) return new(source, OutcomeState.Cancelled, s.Attempted ? "Cancelled part-way." : "Cancelled.");
+            if (_metUnexpectedItem) return new(source, OutcomeState.Failed, "Windows was about to touch something Pathly didn’t ask for, so it was stopped.");
             return new(source, OutcomeState.Failed, _overall < 0 ? ShellErrors.Describe(_overall) : "Windows didn’t complete this item.");
         }
 
@@ -282,13 +321,24 @@ public static class ShellFileOperations
         private int Before(IShellItem? item)
         {
             if (ct.IsCancellationRequested) return Abort;
-            var path = PathOf(item);
             lock (_lock)
             {
-                if (path is null || !_states.TryGetValue(path, out var state)) return Ok;
+                var actual = PathOf(item);
+                if (Requested(actual) is not { } path)
+                {
+                    // Part of a folder that was approved as a whole. Anything else was never looked at, so it isn't touched.
+                    if (OwnerOf(actual) is { } owner && _states[owner] is { Attempted: true, Refusal: null }) return Ok;
+                    _metUnexpectedItem = true;
+                    return Abort;
+                }
+                var state = _states[path];
+                string? reason;
+                try { reason = Refuse?.Invoke(path); }
+                catch (OperationCanceledException) { return Abort; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException) { reason = "This couldn’t be checked again right before the change, so it was left alone."; }
                 state.Attempted = true;
                 _current = path;
-                if (Refuse?.Invoke(path) is { } reason) return Stop(state, reason);
+                if (reason is not null) return Stop(state, reason);
             }
             Report();
             return Ok;
@@ -303,11 +353,12 @@ public static class ShellFileOperations
 
         private int After(IShellItem? item, int hresult, IShellItem? created)
         {
-            var path = PathOf(item);
             lock (_lock)
             {
-                if (path is not null && _states.TryGetValue(path, out var state))
+                var path = PathOf(item);
+                if (Requested(path) is { } requested)
                 {
+                    var state = _states[requested];
                     if (!state.Completed) _completed++;
                     state.Completed = state.Attempted = true;
                     if (state.Refusal is null) state.Result = hresult;
@@ -315,7 +366,7 @@ public static class ShellFileOperations
                 }
                 else if ((hresult < 0 && !IsCancel(hresult)) || hresult == UserIgnored)
                 {
-                    var owner = path is null ? _current : _paths.Find(p => PathRelations.IsInside(path, p)) ?? _current;
+                    var owner = OwnerOf(path) ?? _current;
                     if (owner is not null && _states[owner].NestedFailures++ == 0) _states[owner].FirstNestedError = hresult;
                 }
             }

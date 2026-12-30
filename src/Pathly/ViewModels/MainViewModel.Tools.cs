@@ -1,4 +1,3 @@
-using Pathly.Core.Checking;
 using Pathly.Core.Input;
 using Pathly.Services;
 
@@ -37,7 +36,7 @@ public sealed partial class MainViewModel
     /// <summary>The list as it was. Results aren’t kept: everything brought back is checked again.</summary>
     private sealed record Snapshot(string What, string Input, string? BaseFolder, PathEntry[] Rows)
     {
-        /// <summary>Where files were moved to since, so undoing never brings back an outdated location.</summary>
+        /// <summary>Which files and folders were moved since, and where to, so undoing never brings back an outdated location. Also covers what had already left the list.</summary>
         public List<IReadOnlyDictionary<string, string>> Moves { get; } = [];
     }
 
@@ -74,8 +73,9 @@ public sealed partial class MainViewModel
         {
             foreach (var moves in then.Moves)
             {
-                input = InputParser.Rewrite(input, e => moves.GetValueOrDefault(e.Key) ?? e.Original, baseFolder);
-                rows = rows.Select(r => moves.TryGetValue(r.Key, out var path) ? InputParser.FromPath(path) : r).ToArray();
+                string? NewPath(PathEntry e) => e.IsFileSystem && Covering(e.Value, moves.ContainsKey) is { } root ? moves[root] + e.Value[root.Length..] : null;
+                input = InputParser.Rewrite(input, e => NewPath(e) ?? e.Original, baseFolder);
+                rows = rows.Select(r => NewPath(r) is { } path ? InputParser.FromPath(path) : r).ToArray();
             }
         }
         Follow(then.BaseFolder);

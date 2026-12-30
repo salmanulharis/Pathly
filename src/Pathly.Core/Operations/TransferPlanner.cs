@@ -19,8 +19,8 @@ public static class TransferPlanner
         void Refuse(string path, string reason) => plan.Settled.Add(new ItemOutcome(path, OutcomeState.Failed, reason));
         var pending = new List<(TransferSource Source, bool SamePlace)>();
         // Most selections share a few parent folders; compare each parent with the destination once.
-        var parents = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        var notes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var parents = new Dictionary<string, (bool SamePlace, bool Crosses)>(StringComparer.OrdinalIgnoreCase);
+        var omissions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in top)
         {
             ct.ThrowIfCancellationRequested();
@@ -31,18 +31,18 @@ public static class TransferPlanner
             if (isDirectory && PathRelations.IsSameOrInside(destination, path)) { Refuse(path, "A folder can’t be placed inside itself."); continue; }
 
             var parent = Path.GetDirectoryName(path)!;
-            if (!parents.TryGetValue(parent, out var samePlace)) parents[parent] = samePlace = PathRelations.AreSameItem(parent, destination);
+            if (!parents.TryGetValue(parent, out var relation)) parents[parent] = relation = (PathRelations.AreSameItem(parent, destination), CrossesDrives(kind, parent, destination));
+            var samePlace = relation.SamePlace;
             if (samePlace && kind == TransferKind.Move)
             {
                 plan.Settled.Add(new ItemOutcome(path, OutcomeState.Skipped, "Already in this folder.") { Reason = SkipReason.AlreadyThere });
                 continue;
             }
-            string? note = null;
-            if (isDirectory && CheckLinks(kind, path, destination, ct, out note) is { } problem) { Refuse(path, problem); continue; }
-            if (note is not null) notes[path] = note;
+            if (CheckLinks(kind, relation.Crosses, path, isDirectory, probe.IsSpecial, ct, out var omits) is { } problem) { Refuse(path, problem); continue; }
+            if (omits is not null) omissions[path] = omits;
             pending.Add((new TransferSource(path, Path.GetFileName(path), isDirectory, probe.Size, probe.Modified), samePlace));
         }
-        Allocate(plan, pending, ct, notes);
+        Allocate(plan, pending, ct, omissions);
         return plan;
     }
 
@@ -64,7 +64,7 @@ public static class TransferPlanner
         return false;
     }
 
-    private static void Allocate(TransferPlan plan, IEnumerable<(TransferSource Source, bool SamePlace)> sources, CancellationToken ct, Dictionary<string, string>? notes = null)
+    private static void Allocate(TransferPlan plan, IEnumerable<(TransferSource Source, bool SamePlace)> sources, CancellationToken ct, Dictionary<string, string>? omissions = null)
     {
         var names = new NameAllocator(plan.Destination);
         string? unusable = null;
@@ -75,9 +75,9 @@ public static class TransferPlanner
             {
                 if (unusable is not null) throw new DestinationException(unusable);
                 // Duplicating in place, and two selected items sharing a name, can never mean "replace": keep both.
-                var conflict = samePlace || names.IsTaken(source.Name) ? null : FindConflict(source, plan.Destination);
+                var conflict = samePlace || names.IsTaken(source.Name) ? null : FindConflict(plan.Kind, source, plan.Destination);
                 if (conflict is not null) names.Reserve(source.Name);
-                plan.Items.Add(new PlannedTransfer(source, plan.Destination, conflict is null ? names.Take(source.Name, source.IsDirectory, ct) : source.Name, source.Path) { Conflict = conflict, Note = notes?.GetValueOrDefault(source.Path) });
+                plan.Items.Add(new PlannedTransfer(source, plan.Destination, conflict is null ? names.Take(source.Name, source.IsDirectory, ct) : source.Name, source.Path) { Conflict = conflict, Omits = omissions?.GetValueOrDefault(source.Path) });
             }
             catch (DestinationException e)
             {
@@ -88,7 +88,7 @@ public static class TransferPlanner
     }
 
     /// <returns>Null when the name is free, or when the "existing" item is the source itself.</returns>
-    private static Conflict? FindConflict(TransferSource source, string folder)
+    private static Conflict? FindConflict(TransferKind kind, TransferSource source, string folder)
     {
         var target = Path.Combine(folder, source.Name);
         var existing = FileSystemProbe.Probe(target);
@@ -97,50 +97,51 @@ public static class TransferPlanner
         if (PathRelations.AreSameItem(source.Path, target)) return null;
         var existingIsFolder = existing.Status == Availability.Folder;
         // Writing to a link would change what it points to, somewhere the user never mentioned.
-        var isLink = NativeMethods.LinkStateOf(target) != LinkState.NotLink || (source.IsDirectory && NativeMethods.LinkStateOf(source.Path) != LinkState.NotLink);
-        var kind = existingIsFolder != source.IsDirectory || isLink ? ConflictKind.Mismatch : source.IsDirectory ? ConflictKind.Folder : ConflictKind.File;
-        return new Conflict(kind, source, folder, existingIsFolder, existing.Size, existing.Modified)
+        // Moving a link over a file would leave neither content there.
+        var isLink = NativeMethods.LinkStateOf(target) != LinkState.NotLink || ((source.IsDirectory || kind == TransferKind.Move) && NativeMethods.LinkStateOf(source.Path) != LinkState.NotLink);
+        var conflict = existingIsFolder != source.IsDirectory || isLink ? ConflictKind.Mismatch : source.IsDirectory ? ConflictKind.Folder : ConflictKind.File;
+        return new Conflict(conflict, source, folder, existingIsFolder, existing.Size, existing.Modified)
         {
             InvolvesLink = isLink,
-            Existing = kind == ConflictKind.File ? FileStamp.Of(target) : null,
+            Existing = conflict == ConflictKind.File ? FileStamp.Of(target) : null,
         };
     }
+
+    /// <summary>Whether a move has to copy everything and then delete the originals. Assumed when it can't be established.</summary>
+    private static bool CrossesDrives(TransferKind kind, string from, string to) => kind == TransferKind.Move && !PathRelations.AreOnSameVolume(from, to);
 
     /// <summary>
-    /// Links inside a folder: Windows leaves them alone when it moves within a drive, but turns links to folders into
-    /// empty folders when it copies. That must not look like a complete copy.
+    /// Links: Windows leaves them alone when it moves within a drive, but turns links to folders into empty folders when
+    /// it copies. That must not look like a complete copy, and the originals must never be deleted after one.
     /// </summary>
-    /// <returns>Why the folder can't be transferred, or null.</returns>
-    private static string? CheckLinks(TransferKind kind, string folder, string destination, CancellationToken ct, out string? note)
+    /// <param name="omits">What a copy would leave out.</param>
+    /// <returns>Why the item can't be transferred, or null.</returns>
+    private static string? CheckLinks(TransferKind kind, bool crossesDrives, string path, bool isDirectory, bool isSpecial, CancellationToken ct, out string? omits)
     {
-        note = null;
-        var crossesDrives = kind == TransferKind.Move && !PathRelations.AreOnSameVolume(Path.GetDirectoryName(folder)!, destination);
-        return kind == TransferKind.Move && !crossesDrives ? null : JudgeLinks(crossesDrives, NativeMethods.LinkStateOf(folder), CountLinks(folder, ct), out note);
+        omits = null;
+        if (kind == TransferKind.Move && !crossesDrives) return null;
+        var itself = isSpecial ? NativeMethods.LinkStateOf(path) : LinkState.NotLink;
+        return JudgeLinks(crossesDrives, itself, isDirectory && itself != LinkState.Unknown ? LinkScan.Of(path, ct) : LinkScan.Nothing, out omits);
     }
 
-    internal static string? JudgeLinks(bool crossesDrives, LinkState folder, int inside, out string? note)
+    internal static string? JudgeLinks(bool crossesDrives, LinkState itself, LinkScan inside, out string? omits)
     {
-        note = null;
-        if (folder == LinkState.Unknown) return "This folder is of a kind Pathly doesn’t recognise, so it was left alone.";
-        if (crossesDrives && folder == LinkState.Link) return "This is a link to another folder. Links can’t be moved to another drive.";
-        if (inside == 0) return null;
-        var links = inside == 1 ? "1 link to another folder" : $"{inside} links to other folders";
-        if (crossesDrives) return $"Contains {links}, which would be lost on another drive. Nothing was moved.";
-        note = $"Contains {links}. What they lead to wasn’t copied: they are empty folders in the copy.";
-        return null;
-    }
-
-    private static int CountLinks(string folder, CancellationToken ct)
-    {
-        var count = 0;
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None };
-        var entries = new System.IO.Enumeration.FileSystemEnumerable<bool>(folder, (ref System.IO.Enumeration.FileSystemEntry e) => e.IsDirectory && e.Attributes.HasFlag(FileAttributes.ReparsePoint) && NativeMethods.LinkStateOf(e.ToFullPath()) != LinkState.NotLink, options)
+        omits = null;
+        if (itself == LinkState.Unknown) return "This is of a kind Pathly doesn’t recognise, so it was left alone.";
+        // Copying a selected link copies what it leads to, but moving it would leave that behind.
+        if (crossesDrives && itself == LinkState.Link) return "This is a link. Links can’t be moved to another drive.";
+        if (crossesDrives)
         {
-            ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.Attributes.HasFlag(FileAttributes.ReparsePoint) || NativeMethods.LinkStateOf(e.ToFullPath()) == LinkState.NotLink,
-        };
-        try { foreach (var isLink in entries) { ct.ThrowIfCancellationRequested(); if (isLink) count++; } }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the transfer itself will report it
-        return count;
+            if (inside.Folders + inside.Files is var all and > 0) return $"Contains {(all == 1 ? "1 link" : $"{all:N0} links")}, which would be lost on another drive. Nothing was moved.";
+            return inside is { Complete: true, Unrecognised: 0 } ? null : "Some of its contents can’t be inspected, so it isn’t certain that everything would reach the other drive. Nothing was moved.";
+        }
+        var parts = new List<string>();
+        if (inside.Folders > 0) parts.Add(inside.Folders == 1 ? "Contains 1 link to another folder. What it leads to isn’t copied: it becomes an empty folder in the copy."
+            : $"Contains {inside.Folders:N0} links to other folders. What they lead to isn’t copied: they become empty folders in the copy.");
+        if (inside.Unrecognised > 0) parts.Add($"Contains {(inside.Unrecognised == 1 ? "1 special item" : $"{inside.Unrecognised:N0} special items")} of a kind Pathly doesn’t recognise, which may not be copied.");
+        if (!inside.Complete) parts.Add("Some of its contents can’t be read, so the copy may be incomplete.");
+        if (parts.Count > 0) omits = string.Join(" ", parts);
+        return null;
     }
 
     /// <param name="ask">Receives a conflict and how many of the same kind are waiting behind it; returns null to cancel everything.</param>
@@ -216,6 +217,7 @@ public static class TransferPlanner
             ct.ThrowIfCancellationRequested();
             plan.Merges.Add(new MergedFolder(pair.Source, pair.Target, folder.Root));
             plan.Remember(pair.Target);
+            var crosses = CrossesDrives(plan.Kind, pair.Source, pair.Target);
             try
             {
                 foreach (var child in new DirectoryInfo(pair.Source).EnumerateFileSystemInfos())
@@ -223,18 +225,17 @@ public static class TransferPlanner
                     ct.ThrowIfCancellationRequested();
                     var isDirectory = child.Attributes.HasFlag(FileAttributes.Directory);
                     var source = new TransferSource(child.FullName, child.Name, isDirectory, (child as FileInfo)?.Length, child.LastWriteTime);
-                    var conflict = FindConflict(source, pair.Target);
-                    if (conflict?.Kind == ConflictKind.Folder) pending.Push((child.FullName, Path.Combine(pair.Target, child.Name)));
-                    else if (isDirectory && conflict is null && child.Attributes.HasFlag(FileAttributes.ReparsePoint) && NativeMethods.LinkStateOf(child.FullName) != LinkState.NotLink &&
-                        (plan.Kind == TransferKind.Copy || !PathRelations.AreOnSameVolume(pair.Source, pair.Target)))
-                        plan.SettledInside.Add((folder.Root, new ItemOutcome(child.FullName, OutcomeState.Skipped, $"“{child.Name}” is a link to another folder and was left out.") { Reason = SkipReason.Link }));
-                    else
+                    var isSpecial = child.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                    if (isSpecial && (isDirectory ? plan.Kind == TransferKind.Copy || crosses : crosses) && NativeMethods.LinkStateOf(child.FullName) == LinkState.Link)
                     {
-                        string? note = null;
-                        if (isDirectory && conflict is null && CheckLinks(plan.Kind, child.FullName, pair.Target, ct, out note) is { } problem)
-                            plan.SettledInside.Add((folder.Root, new ItemOutcome(child.FullName, OutcomeState.Failed, problem)));
-                        else steps.Add(new PlannedTransfer(source, pair.Target, child.Name, folder.Root) { Conflict = conflict, Note = note });
+                        plan.SettledInside.Add((folder.Root, new ItemOutcome(child.FullName, OutcomeState.Skipped, $"“{child.Name}” is a link to another {(isDirectory ? "folder" : "file")} and is left out.") { Reason = SkipReason.Link }));
+                        continue;
                     }
+                    var conflict = FindConflict(plan.Kind, source, pair.Target);
+                    if (conflict?.Kind == ConflictKind.Folder) pending.Push((child.FullName, Path.Combine(pair.Target, child.Name)));
+                    else if (CheckLinks(plan.Kind, crosses, child.FullName, isDirectory, isSpecial, ct, out var omits) is { } problem)
+                        plan.SettledInside.Add((folder.Root, new ItemOutcome(child.FullName, OutcomeState.Failed, problem)));
+                    else steps.Add(new PlannedTransfer(source, pair.Target, child.Name, folder.Root) { Conflict = conflict, Omits = omits });
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Windows.Threading;
 using Pathly.Core.Checking;
 using Pathly.Core.Input;
-using Pathly.Core.Operations;
 using Pathly.Services;
 
 namespace Pathly.ViewModels;

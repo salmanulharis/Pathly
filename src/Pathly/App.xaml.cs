@@ -16,7 +16,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = MainWindow is { IsLoaded: true };
-            model.Notify(NoticeKind.Error, "Something went wrong. Your files weren’t changed by this error.", [args.Exception.Message]);
+            model.Notify(NoticeKind.Error, "Something went wrong in Pathly. If files were being copied or moved, check them before you go on.", [args.Exception.Message]);
         };
         MainWindow = new MainWindow(model);
         MainWindow.Show();

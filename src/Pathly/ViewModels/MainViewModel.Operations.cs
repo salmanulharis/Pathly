@@ -278,7 +278,7 @@ public sealed partial class MainViewModel
         {
             var ct = operation.Cancellation.Token;
             var plan = await Task.Run(() => TransferPlanner.PlanFiles(kind, sources, destination, ct)).WaitAsync(ct);
-            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, plan), ct))
+            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, plan, ct), ct) || !await AcceptOmissionsAsync(plan, ct))
             {
                 Notify(NoticeKind.Info, $"Cancelled. Nothing was {done.ToLowerInvariant()}.");
                 return;
@@ -298,7 +298,7 @@ public sealed partial class MainViewModel
         if (await AskAsync(new ConfirmDialog
         {
             Title = $"Move {Count(paths.Count, "item", "items")} to the Recycle Bin?",
-            Message = "This deletes the actual files and folders from their location. You can restore them from the Recycle Bin." +
+            Message = "Pathly will ask Windows to move the actual files and folders to the Recycle Bin. Anything that can’t be safely recycled is not deleted and stays where it is." +
                 (ignored > 0 ? $" {Count(ignored, "selected entry isn’t", "selected entries aren’t")} on this PC and will be left alone." : ""),
             ConfirmText = "Move to Recycle Bin",
             IsDanger = true,
@@ -309,7 +309,7 @@ public sealed partial class MainViewModel
         {
             var outcomes = await ShellFileOperations.RecycleAsync(paths, operation.Report, operation.Cancellation.Token);
             AfterFileOperation(new TransferResult(outcomes.Select(o => o with { ResultPath = null }).ToList(), new Dictionary<string, string>()));
-            Summarise(outcomes, "Moved", " to the Recycle Bin", null);
+            Summarise(outcomes, "Moved", " to the Recycle Bin", null, "not deleted");
         });
     }
 
@@ -324,7 +324,7 @@ public sealed partial class MainViewModel
             var ct = operation.Cancellation.Token;
             var sources = items.Select(i => new TransferSource(i.Entry.Url!.AbsoluteUri, i.Name, Size: i.Result.Size, Modified: i.Result.Modified));
             var plan = await Task.Run(() => TransferPlanner.PlanDownloads(sources, destination, ct)).WaitAsync(ct);
-            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, plan), ct))
+            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, plan, ct), ct))
             {
                 Notify(NoticeKind.Info, "Cancelled. Nothing was downloaded.");
                 return;
@@ -386,6 +386,7 @@ public sealed partial class MainViewModel
             if (Covering(path, result.Moved.ContainsKey) is { } root) relocated[item] = result.Moved[root] + path[root.Length..];
             else if (Covering(path, touched.Contains) is not null) recheck.Add(item);
         }
+        if (result.Moved.Count > 0) _undo.ForEach(s => s.Moves.Add(result.Moved));
         Relocate(relocated, recheck);
     }
 
@@ -396,7 +397,6 @@ public sealed partial class MainViewModel
         if (relocated.Count > 0)
         {
             var renames = relocated.ToDictionary(p => p.Key.Entry.Key, p => p.Value, StringComparer.Ordinal);
-            _undo.ForEach(s => s.Moves.Add(renames));
             foreach (var (item, path) in relocated) item.MoveTo(path);
             RewriteInput(e => renames.GetValueOrDefault(e.Key) ?? e.Original);
             // The new path may already have been listed.
@@ -432,6 +432,8 @@ public sealed partial class MainViewModel
         // Entries removed or changed in the meantime are left alone.
         var current = Items.ToHashSet();
         var relocated = chosen.Where(c => current.Contains(c.Group.Item)).ToDictionary(c => c.Group.Item, c => c.Path);
+        var moves = relocated.ToDictionary(r => r.Key.Entry.Value, r => r.Value, StringComparer.OrdinalIgnoreCase);
+        _undo.ForEach(s => s.Moves.Add(moves));
         Relocate(relocated, []);
         Notify(NoticeKind.Success, $"Updated {Count(relocated.Count, "entry", "entries")} to the location you chose. No files were changed.");
     }
@@ -443,17 +445,18 @@ public sealed partial class MainViewModel
         return null;
     }
 
-    private void Summarise(List<ItemOutcome> outcomes, string done, string where, string? openFolder)
+    private void Summarise(List<ItemOutcome> outcomes, string done, string where, string? openFolder, string failedWord = "failed")
     {
         int succeeded = outcomes.Count(o => o.State == OutcomeState.Succeeded), failed = outcomes.Count(o => o.State == OutcomeState.Failed),
             skipped = outcomes.Count(o => o.State == OutcomeState.Skipped), cancelled = outcomes.Count(o => o.State == OutcomeState.Cancelled);
-        var text = succeeded > 0 ? $"{done} {Count(succeeded, "item", "items")}{where}" : $"Nothing was {done.ToLowerInvariant()}";
-        if (failed > 0) text += $"  ·  {failed:N0} failed";
+        var text = succeeded > 0 ? $"{done} {Count(succeeded, "item", "items")}{where}" : $"Nothing was {done.ToLowerInvariant()}{where}";
+        if (failed > 0) text += $"  ·  {failed:N0} {failedWord}";
+        if (outcomes.Count(o => o.Omitted) is var omitted and > 0) text += $"  ·  {omitted:N0} incomplete";
         if (skipped > 0) text += $"  ·  {skipped:N0} skipped";
         if (cancelled > 0) text += $"  ·  {cancelled:N0} cancelled";
         var details = outcomes.Where(o => o.Message is not null).OrderByDescending(o => o.State == OutcomeState.Failed)
             .Select(o => $"{DisplayName(o.Source)} — {o.Message}").ToList();
-        var kind = failed > 0 || outcomes.Any(o => o.Reason == SkipReason.TargetChanged) ? succeeded > 0 ? NoticeKind.Partial : NoticeKind.Error : succeeded > 0 ? NoticeKind.Success : NoticeKind.Info;
+        var kind = failed > 0 || outcomes.Any(o => o.Omitted || o.Reason == SkipReason.TargetChanged) ? succeeded > 0 ? NoticeKind.Partial : NoticeKind.Error : succeeded > 0 ? NoticeKind.Success : NoticeKind.Info;
         // After trouble, the useful next step is the items that still need attention; otherwise it is the result.
         var unfinished = outcomes.Where(o => o.State is OutcomeState.Failed or OutcomeState.Cancelled || o.Reason == SkipReason.TargetChanged).Select(o => o.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rows = unfinished.Count == 0 ? [] : Items.Where(i => unfinished.Contains(i.Entry.Url?.AbsoluteUri ?? i.Entry.Value)).ToList();
@@ -499,13 +502,36 @@ public sealed partial class MainViewModel
         finally { Dialog = null; }
     }
 
-    private async Task<ConflictDecision?> AskConflictAsync(Conflict conflict, int remaining, TransferPlan plan)
+    /// <summary>A question from a running operation. It waits for its turn, and goes away if the operation is cancelled.</summary>
+    private async Task<T> AskDuringOperationAsync<T>(Dialog dialog, Task<T> answer, CancellationToken ct)
     {
-        while (Dialog is not null) await Task.Delay(50); // never takes away something the user has open
-        var dialog = new ConflictDialog(conflict, remaining, plan);
+        while (Dialog is not null) await Task.Delay(50, ct); // never takes away something the user has open
+        ct.ThrowIfCancellationRequested();
         Dialog = dialog;
-        try { return await dialog.Answer; }
+        using var dismissal = ct.Register(dialog.Dismiss);
+        try { return await answer; }
         finally { Dialog = null; }
+    }
+
+    private Task<ConflictDecision?> AskConflictAsync(Conflict conflict, int remaining, TransferPlan plan, CancellationToken ct)
+    {
+        var dialog = new ConflictDialog(conflict, remaining, plan);
+        return AskDuringOperationAsync(dialog, dialog.Answer, ct);
+    }
+
+    /// <summary>Says what a copy would leave out before it starts, not just afterwards.</summary>
+    private async Task<bool> AcceptOmissionsAsync(TransferPlan plan, CancellationToken ct)
+    {
+        var omissions = plan.Omissions.ToList();
+        if (omissions.Count == 0) return true;
+        var dialog = new ConfirmDialog
+        {
+            Title = omissions.Count == 1 ? $"“{DisplayName(omissions[0].Path)}” can’t be copied completely" : $"{omissions.Count:N0} items can’t be copied completely",
+            Message = (omissions.Count == 1 ? omissions[0].What + " " : "") + "Everything else is copied, and the originals aren’t changed.",
+            ConfirmText = "Copy the rest",
+            Items = omissions.Count == 1 ? [omissions[0].Path] : omissions.Select(o => $"{DisplayName(o.Path)}: {o.What}").ToList(),
+        };
+        return await AskDuringOperationAsync(dialog, dialog.Answer, ct) == DialogAnswer.Confirm;
     }
 
     /// <summary>Escape: dismisses the most immediate thing.</summary>
@@ -524,7 +550,13 @@ public sealed partial class MainViewModel
     /// <returns>True when it is safe to close now.</returns>
     public async Task<bool> PrepareToCloseAsync()
     {
-        if (Dialog is not null) Dialog.Dismiss();
+        if (Dialog is { } open)
+        {
+            open.Dismiss();
+            while (Dialog == open) await Task.Delay(10);
+            // If it was a question from an operation, dismissing it ended that operation before anything was changed.
+            if (Operation is not null) await Task.WhenAny(_operationEnded!.Task, Task.Delay(500));
+        }
         if (Operation is { } running)
         {
             var close = await AskAsync(new ConfirmDialog

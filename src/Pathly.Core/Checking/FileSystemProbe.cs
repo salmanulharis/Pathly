@@ -42,9 +42,10 @@ public static class FileSystemProbe
         const FileAttributes recallOnOpen = (FileAttributes)0x40000, recallOnRead = (FileAttributes)0x400000;
         var isOnlineOnly = !attributes.HasFlag(FileAttributes.Directory) && (attributes & (FileAttributes.Offline | recallOnOpen | recallOnRead)) != 0;
         var detail = isOnlineOnly ? "Stored online. Windows downloads it when it is opened." : attributes.HasFlag(FileAttributes.ReparsePoint) ? LinkProblem(path, attributes) : null;
+        var isSpecial = attributes.HasFlag(FileAttributes.ReparsePoint);
         return attributes.HasFlag(FileAttributes.Directory)
-            ? new CheckResult(Availability.Folder, detail, null, modified)
-            : new CheckResult(Availability.Found, detail, ((long)data.SizeHigh << 32) | data.SizeLow, modified, IsOnlineOnly: isOnlineOnly);
+            ? new CheckResult(Availability.Folder, detail, null, modified, IsSpecial: isSpecial)
+            : new CheckResult(Availability.Found, detail, ((long)data.SizeHigh << 32) | data.SizeLow, modified, IsOnlineOnly: isOnlineOnly, IsSpecial: isSpecial);
     }
 
     private static string? LinkProblem(string path, FileAttributes attributes)

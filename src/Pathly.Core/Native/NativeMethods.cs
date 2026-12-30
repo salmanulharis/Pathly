@@ -88,6 +88,10 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out IdInfo info, int size);
 
+    [DllImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref int value, int size);
+
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetVolumePathNameW(string path, StringBuilder volumePath, int length);
@@ -136,6 +140,10 @@ internal static class NativeMethods
     /// <summary>Opens for metadata only, which never downloads a cloud file.</summary>
     internal static SafeFileHandle OpenForIdentity(string path, bool followLinks = true) => CreateFileW(Extended(path), 0,
         FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics | (followLinks ? 0 : OpenLinkItself), IntPtr.Zero);
+
+    /// <summary>Opens the item itself, never what a link leads to.</summary>
+    internal static SafeFileHandle OpenItself(string path, uint access) => CreateFileW(Extended(path), access,
+        FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics | OpenLinkItself, IntPtr.Zero);
 
     /// <summary>Where a path really leads once junctions, links and subst drives are resolved; null if it can't be opened.</summary>
     internal static string? FinalPath(string path)

@@ -46,8 +46,12 @@ public static class PathRelations
         return false;
     }
 
+    /// <summary>Whether Windows can move between two folders by renaming.</summary>
     /// <returns>False also when it can't be established.</returns>
-    public static bool AreOnSameVolume(string a, string b) => FileStamp.IdOf(a)?.Volume is { } x && FileStamp.IdOf(b)?.Volume == x;
+    public static bool AreOnSameVolume(string a, string b) =>
+        FileStamp.IdOf(a)?.Volume is { } x && FileStamp.IdOf(b)?.Volume == x &&
+        // A share reports the volume behind it, but Windows still copies between a share and that same volume's drive letter.
+        NativeMethods.FinalPath(a) is { } p && NativeMethods.FinalPath(b) is { } q && string.Equals(Path.GetPathRoot(p), Path.GetPathRoot(q), StringComparison.OrdinalIgnoreCase);
 
     private static string Trim(string path) => Path.TrimEndingDirectorySeparator(path);
 }

@@ -1,3 +1,4 @@
+using Pathly.Core.Checking;
 using Pathly.Core.Native;
 
 namespace Pathly.Core.Operations;
@@ -15,6 +16,9 @@ public sealed record ItemOutcome(string Source, OutcomeState State, string? Mess
     public SkipReason Reason { get; init; }
     /// <summary>A merged folder that succeeded except for files the user chose to leave behind.</summary>
     public bool Incomplete { get; init; }
+
+    /// <summary>It succeeded, but something inside couldn't be copied and was left out.</summary>
+    public bool Omitted { get; init; }
 
     /// <summary>For a move: something is still at the source and could be retried.</summary>
     public bool StillToMove => State switch
@@ -69,8 +73,8 @@ public sealed class PlannedTransfer(TransferSource source, string targetFolder, 
     public string TargetPath => Path.Combine(TargetFolder, TargetName);
     public bool Replace { get; set; }
     public Conflict? Conflict { get; init; }
-    /// <summary>Something the user should know even if this succeeds.</summary>
-    public string? Note { get; init; }
+    /// <summary>What Windows will leave out, even if it reports success.</summary>
+    public string? Omits { get; init; }
 }
 
 public sealed record MergedFolder(string Source, string Target, string Root);
@@ -87,11 +91,43 @@ public sealed class TransferPlan(TransferKind kind, string destination)
     /// <summary>Items inside merged folders that were settled during planning.</summary>
     public List<(string Root, ItemOutcome Outcome)> SettledInside { get; } = [];
 
-    // Where each folder that will receive something really is.
-    private readonly Dictionary<string, (FileId? Id, string? Path)> _folders = new(StringComparer.OrdinalIgnoreCase);
-    internal void Remember(string folder) => _folders.TryAdd(folder, (FileStamp.IdOf(folder), NativeMethods.FinalPath(folder)));
+    /// <summary>Everything a copy would leave out, to be confirmed before it starts.</summary>
+    public IEnumerable<(string Path, string What)> Omissions =>
+        Kind != TransferKind.Copy ? [] : Items.Where(i => i.Omits is not null).Select(i => (i.Source.Path, i.Omits!))
+            .Concat(SettledInside.Where(s => s.Outcome.Reason == SkipReason.Link).Select(s => (s.Outcome.Source, s.Outcome.Message!)));
+
+    private readonly Dictionary<string, FolderPlace> _folders = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Records which folder this really is, for <see cref="WhyNotInto"/>.</summary>
+    internal void Remember(string folder) => _folders.TryAdd(folder, FolderPlace.Of(folder));
+    internal void Remember(string folder, FolderPlace place) => _folders[folder] = place;
 
     /// <summary>Checked again right before writing, so a folder swapped for another one or for a link never receives anything.</summary>
-    internal string? WhyNotInto(string folder) => !_folders.TryGetValue(folder, out var then) || then == (FileStamp.IdOf(folder), NativeMethods.FinalPath(folder))
-        ? null : "The destination folder was removed, replaced or now leads somewhere else, so nothing was put there.";
+    /// <param name="replacing">Something there will be overwritten. That needs proof; merely adding a file under a free name doesn't.</param>
+    internal string? WhyNotInto(string folder, bool replacing)
+    {
+        const string changed = "The destination folder was removed, replaced or now leads somewhere else, so nothing was put there.";
+        if (!_folders.TryGetValue(folder, out var then)) return "The destination folder wasn’t checked beforehand, so nothing was put there.";
+        return then.Compare(FolderPlace.Of(folder)) switch
+        {
+            PlaceState.Verified => null,
+            PlaceState.Changed => changed,
+            _ when replacing => "This location can’t confirm that it is still the same folder, so nothing there was replaced.",
+            _ => FileSystemProbe.Probe(folder).Status == Availability.Folder ? null : changed,
+        };
+    }
+}
+
+internal enum PlaceState { Verified, Changed, Unverifiable }
+
+/// <summary>Where a folder that will receive something really is. Either part is null if the location doesn't provide it.</summary>
+internal sealed record FolderPlace(FileId? Id, string? Path)
+{
+    public static FolderPlace Of(string folder) => new(FileStamp.IdOf(folder), NativeMethods.FinalPath(folder));
+
+    /// <summary>Two missing identities prove nothing.</summary>
+    public PlaceState Compare(FolderPlace now)
+    {
+        if ((Id is not null && Id != now.Id) || (Path is not null && !Path.Equals(now.Path, StringComparison.OrdinalIgnoreCase))) return PlaceState.Changed;
+        return Id is null ? PlaceState.Unverifiable : PlaceState.Verified;
+    }
 }

@@ -17,25 +17,19 @@ public static class SafeFile
     {
         path = Path.GetFullPath(path);
         // Saving to a link means saving to the file it leads to, not replacing the link.
-        if (File.Exists(path) && NativeMethods.LinkStateOf(path) == LinkState.Link) path = NativeMethods.FinalPath(path) ?? path;
-        var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.pathly-partial");
-        var isOurs = false;
+        if (File.Exists(path) && NativeMethods.LinkStateOf(path) == LinkState.Link)
+            path = NativeMethods.FinalPath(path) ?? throw new IOException("This is a link, and where it leads can’t be determined.");
+        var temporary = TemporaryFile.Create(Path.GetDirectoryName(path)!, out var stream);
         try
         {
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (stream)
             {
-                isOurs = true;
                 await write(stream, ct).ConfigureAwait(false);
                 stream.Flush(flushToDisk: true);
             }
             ct.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
-            isOurs = false;
+            temporary.PublishAs(path, overwrite: true);
         }
-        finally
-        {
-            try { if (isOurs) File.Delete(temporary); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
+        finally { temporary.CleanUp(); }
     }
 }

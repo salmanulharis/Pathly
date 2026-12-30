@@ -227,6 +227,128 @@ internal static partial class Flow
         Assert.Equal("old", File.ReadAllText(t.At("dest", "a.txt")));
     }
 
+    private static async Task Cancelling_takes_a_pending_question_away(Harness h, TempFolder t)
+    {
+        await Load(h, t.File("a.txt"));
+        t.File(@"dest\a.txt", "old");
+        h.Select(h.Item("a.txt"));
+        await Harness.Idle();
+        // While the question is showing.
+        h.Model.CopyOrMoveTo(TransferKind.Copy, t.At("dest"));
+        await Harness.Until(() => h.Model.Dialog is ConflictDialog, "the question");
+        h.Model.CancelOperation.Execute(null);
+        await Harness.Until(() => h.Model.Operation is null && h.Model.Dialog is null, "the question to go away");
+        // While it still waits behind another dialog: closing the window would otherwise hang on a question nobody asked for.
+        h.Model.CopyOrMoveTo(TransferKind.Copy, t.At("dest"));
+        h.Model.ShowDetails.Execute(null);
+        await Task.Delay(300);
+        h.Model.CancelOperation.Execute(null);
+        await Harness.Until(() => h.Model.Operation is null, "the operation to end");
+        h.Model.Dialog!.Dismiss();
+        await Task.Delay(150);
+        Assert.True(h.Model.Dialog is null, "No question may appear after cancelling.");
+        // Closing with the question open.
+        h.Model.CopyOrMoveTo(TransferKind.Copy, t.At("dest"));
+        await Harness.Until(() => h.Model.Dialog is ConflictDialog, "the question");
+        Assert.True(await h.Model.PrepareToCloseAsync().WaitAsync(TimeSpan.FromSeconds(5)), "Closing must be possible.");
+        Assert.Equal("old", File.ReadAllText(t.At("dest", "a.txt")));
+    }
+
+    private static async Task Windows_may_not_end_Pathly_in_the_middle_of_a_file_operation(Harness h, TempFolder t)
+    {
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        bool MayEnd()
+        {
+            var question = (SessionEndingCancelEventArgs)Activator.CreateInstance(typeof(SessionEndingCancelEventArgs), hidden, null, [ReasonSessionEnding.Shutdown], null)!;
+            typeof(Application).GetMethod("OnSessionEnding", hidden)!.Invoke(Application.Current, [question]);
+            return !question.Cancel;
+        }
+        await Load(h, t.File("a.txt"));
+        t.File(@"dest\a.txt", "old");
+        h.Select(h.Item("a.txt"));
+        await Harness.Idle();
+        Assert.True(MayEnd(), "Nothing is running.");
+        h.Model.CopyOrMoveTo(TransferKind.Copy, t.At("dest"));
+        Assert.True(!MayEnd(), "A copy is being prepared.");
+        await h.DialogOpen();
+        h.Model.Dialog!.Dismiss();
+        await h.OperationDone();
+        Assert.True(MayEnd(), "It has ended.");
+    }
+
+    private static async Task A_copy_that_would_leave_something_out_asks_first(Harness h, TempFolder t)
+    {
+        t.File(@"box\a.txt"); t.File(@"real\b.txt"); t.Folder("dest");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd", $"/c mklink /J \"{t.At("box", "link")}\" \"{t.At("real")}\"") { CreateNoWindow = true })!.WaitForExit();
+        await Load(h, t.At("box"));
+        h.Select(h.Item("box"));
+        await Harness.Idle();
+        h.Model.CopyOrMoveTo(TransferKind.Copy, t.At("dest"));
+        await h.DialogOpen();
+        var question = (ConfirmDialog)h.Model.Dialog!;
+        Assert.Contains("1 link to another folder", question.Message);
+        question.Dismiss();
+        await h.OperationDone();
+        Assert.True(!Directory.Exists(t.At("dest", "box")) && h.Model.Notification!.Text.Contains("Nothing was copied"), "Cancelling must copy nothing.");
+        h.Model.CopyOrMoveTo(TransferKind.Copy, t.At("dest"));
+        await h.DialogOpen();
+        ((ConfirmDialog)h.Model.Dialog!).Confirm.Execute(null);
+        await h.OperationDone();
+        Assert.Equal(NoticeKind.Partial, h.Model.Notification!.Kind);
+        Assert.Contains("1 incomplete", h.Model.Notification.Text);
+        Assert.True(File.Exists(t.At("dest", "box", "a.txt")));
+        Directory.Delete(t.At("box", "link"));
+    }
+
+    /// <summary>A share has no Recycle Bin, so this is refused before Windows is asked for anything.</summary>
+    private static async Task A_deletion_that_cannot_be_undone_is_refused_and_explained(Harness h, TempFolder t)
+    {
+        var file = t.File("a.txt");
+        var share = $@"\\localhost\{file[0]}${file[2..]}";
+        if (!File.Exists(share)) { Console.WriteLine("      skipped: this account can't reach \\\\localhost\\C$"); return; }
+        await Load(h, share);
+        h.Select(h.Model.Items[0]);
+        await Harness.Idle();
+        h.Model.Delete.Execute(null);
+        await h.DialogOpen();
+        Assert.Contains("not deleted and stays where it is", ((ConfirmDialog)h.Model.Dialog!).Message);
+        ((ConfirmDialog)h.Model.Dialog!).Confirm.Execute(null);
+        await h.OperationDone();
+        Assert.Equal("Nothing was moved to the Recycle Bin  ·  1 not deleted", h.Model.Notification!.Text);
+        Assert.Contains("no Recycle Bin", h.Model.Notification.Details.Single());
+        Assert.True(File.Exists(file), "The file must still be there.");
+        Assert.Equal("Found", h.Model.Items[0].StatusText);
+    }
+
+    private static async Task Undo_finds_entries_that_moved_after_they_left_the_list(Harness h, TempFolder t)
+    {
+        await Load(h, t.File(@"box\a.txt"), t.File("b.txt"), t.At("box"));
+        t.Folder("dest");
+        h.Select(h.Item("a.txt"), h.Item("b.txt"));
+        await Harness.Idle();
+        h.Model.RemoveSelected.Execute(null);
+        h.Select(h.Item("box"));
+        await Harness.Idle();
+        h.Model.CopyOrMoveTo(TransferKind.Move, t.At("dest")); // takes a.txt along
+        await h.OperationDone();
+        h.Model.UndoList.Execute(null);
+        await h.Checked();
+        Assert.Equal([t.At("dest", "box", "a.txt"), t.At("b.txt"), t.At("dest", "box")], h.Model.Items.Select(i => i.FullText));
+        Assert.All(h.Model.Items, i => Assert.True(i.ExistsLocally, i.FullText));
+        Assert.Contains(t.At("dest", "box", "a.txt"), h.Model.InputText);
+
+        // Clearing the list while files are being moved.
+        h.Select(h.Item("b.txt"));
+        await Harness.Idle();
+        h.Model.CopyOrMoveTo(TransferKind.Move, t.At("dest"));
+        h.Model.Clear.Execute(null);
+        await h.OperationDone();
+        h.Model.UndoList.Execute(null);
+        await h.Checked();
+        Assert.Equal(t.At("dest", "b.txt"), h.Item("b.txt").FullText);
+        Assert.True(h.Item("b.txt").ExistsLocally, "It must be found where it was moved to.");
+    }
+
     // ---------- Extraction ----------
 
     private static async Task Paths_are_extracted_from_text_only_after_confirmation(Harness h, TempFolder t)
