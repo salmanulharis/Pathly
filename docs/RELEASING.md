@@ -9,6 +9,13 @@ Nothing is published automatically. A push to `main` builds and checks all packa
 The workflow builds and checks the packages and stores them in a draft release. Only people who can write to the repository can see or download it. There is no tag yet, and the website ignores it.
 
 3. Copy the commit and the three checksums from the summary of the run into [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md). They tie the approval to these files.
+4. Add the time the build finished: the end of the step **Build and validate the packages**. This command shows it, with the number of the run from its address:
+
+   ```
+   gh api repos/salmanulharis/Pathly/actions/runs/<number>/jobs --jq '.jobs[].steps[] | select(.name == "Build and validate the packages") | .completed_at'
+   ```
+
+   No check from before that day counts. The workflow compares the time with the files inside the packages and with the time GitHub received them, so a wrong one is refused.
 
 ## 2. Test it
 1. Download the files from the draft and compare them with `SHA256SUMS.txt`.
@@ -25,8 +32,9 @@ The workflow builds and checks the packages and stores them in a draft release. 
 
 After your approval, the workflow checks everything again. It refuses if
 - anything was pushed to `main` since the run was started, even a correction in the checklist,
-- a check isn't written as passed, or is older than the packages,
+- a check isn't written as passed, or its date isn't valid, is before the day the packages were built, or is in the future,
 - the draft, its files or its commit differ from what the checklist says,
+- the build time in the checklist doesn't fit the packages and their upload,
 - the program's source has changed since the packages were built.
 
 Then start a new run. Otherwise it makes the draft public and creates the tag `v<version>` on the commit it was built from. The website then offers the downloads by itself.

@@ -10,6 +10,17 @@ $env:GITHUB_REPOSITORY = 'example/pathly'; $env:GH_TOKEN = 'not a real one'
 $env:GIT_CONFIG_NOSYSTEM = '1'; $env:GIT_CONFIG_GLOBAL = Join-Path $root 'no-settings'
 $packages = 'Pathly-1.0.0-Portable-x64.zip', 'Pathly-1.0.0-Lightweight-x64.zip', 'Pathly-1.0.0-Setup-x64.exe'
 
+# Made from a commit that is a week older. The checks are dated today, unless a test says otherwise.
+$global:day = [DateTime]::UtcNow.Date.AddDays(-3); $global:buildTime = $day.AddHours(12)
+function Format-Day($offset) { $day.AddDays($offset).ToString('yyyy-MM-dd') }
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+function Write-Zip($path, $text) {
+    $zip = [IO.Compression.ZipFile]::Open($path, 'Create')
+    try {
+        $entry = $zip.CreateEntry('Pathly.exe'); $entry.LastWriteTime = [DateTimeOffset]::new($buildTime.AddMinutes(-1), [TimeSpan]::Zero)
+        $writer = [IO.StreamWriter]::new($entry.Open()); $writer.Write($text); $writer.Dispose()
+    } finally { $zip.Dispose() }
+}
 function Write-Text($path, $text) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; [IO.File]::WriteAllText($path, $text) }
 function Get-Sha($path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Save-Commit($folder, $message) {
@@ -53,18 +64,21 @@ function New-Template {
     Copy-Item "$source\.github" "$other\.github" -Recurse
     Write-Text "$other\Directory.Build.props" '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup><PropertyGroup /></Project>'
     Write-Text "$other\src\app.cs" 'program'
-    $global:built = Save-Commit $other 'Build'
+    $env:GIT_COMMITTER_DATE = "$(Format-Day -7)T12:00:00Z"
+    try { $global:built = Save-Commit $other 'Build' } finally { Remove-Item Env:GIT_COMMITTER_DATE }
 
-    foreach ($name in $packages) { Write-Text "$remote\$name" "content of $name" }
+    New-Item -ItemType Directory $remote | Out-Null
+    foreach ($name in $packages) { if ($name -like '*.zip') { Write-Zip "$remote\$name" "content of $name" } else { Write-Text "$remote\$name" "content of $name" } }
     Write-Text "$remote\SHA256SUMS.txt" (($packages | ForEach-Object { "$(Get-Sha "$remote\$_")  $_`n" }) -join '')
 
     # The real checklist, filled in.
-    $today = Get-Date -Format yyyy-MM-dd
+    $today = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
     $text = [IO.File]::ReadAllText("$source\docs\HARDWARE-CHECKLIST.md").Replace("`r`n", "`n")
     $text = [regex]::Replace($text, '(?m)^Approved for release: .*$', 'Approved for release: 1.0.0')
     $text = [regex]::Replace($text, '(?m)^Tested file: .*\n', '')
     $files = ($packages | ForEach-Object { "`nTested file: $(Get-Sha "$remote\$_")  $_" }) -join ''
     $text = [regex]::Replace($text, '(?m)^Tested files were built from: .*$', "Tested files were built from: $global:built$files")
+    $text = [regex]::Replace($text, '(?m)^Tested files were built at: .*$', "Tested files were built at: $($buildTime.ToString('s'))Z")
     $text = [regex]::Replace($text, '(?m)^(\| \d+ \| [^|]+ \|) [^|]* \|', "`$1 Passed, $today, test equipment |")
     Write-Text "$other\docs\HARDWARE-CHECKLIST.md" $text
     [void](Save-Commit $other 'Approve'); git -C $other push --quiet origin HEAD:main
@@ -76,7 +90,7 @@ function New-Case {
     $id = 0
     $global:draft = [pscustomobject]@{
         id = 7; draft = $true; prerelease = $false; tag_name = 'v1.0.0'; target_commitish = $global:built
-        assets = @(Get-ChildItem $global:remote | ForEach-Object { [pscustomobject]@{ id = ++$id; name = $_.Name; size = $_.Length; digest = "sha256:$(Get-Sha $_.FullName)"; updated_at = 'then' } })
+        assets = @(Get-ChildItem $global:remote | ForEach-Object { [pscustomobject]@{ id = ++$id; name = $_.Name; size = $_.Length; digest = "sha256:$(Get-Sha $_.FullName)"; updated_at = 'then'; created_at = "$($buildTime.AddMinutes(1).ToString('s'))Z"; uploader = [pscustomobject]@{ login = 'github-actions[bot]' } } })
     }
     $global:releases = @($global:draft); $global:tags = @(); $global:reads = 0; $global:onRead = @{}
 }
@@ -120,8 +134,32 @@ try {
     Test-Gate 'An empty result' "^REFUSED: These checks.*10 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1  ' } }
     Test-Gate 'Not claimed for anything but Windows 10' "^REFUSED: These checks.*10 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1 Not claimed ' } }
     Test-Gate 'A check is missing' '^REFUSED: The checklist must contain the checks 1 to 12' { Push-Change { Edit-Checklist $args[0] '(?m)^\| 7 .*\n' '' } }
-    Test-Gate 'A check from before the packages were built' '^REFUSED: These checks are dated before.*1 USB' { Push-Change { Edit-Checklist $args[0] '(\| 1 \| [^|]+ \| Passed,) \d{4}' '$1 2020' } }
     Test-Gate 'No approval' '^REFUSED: .*does not approve 1\.0\.0' { Push-Change { Edit-Checklist $args[0] 'release: 1\.0\.0' 'release: none' } }
+
+    # The days of the checks. The packages were built on day 0, from a commit of day -7.
+    function Set-Day($text) { Push-Change { Edit-Checklist $args[0] '(\| 1 \| [^|]+ \| Passed,) [^,]+' "`$1 $text" }.GetNewClosure() }
+    Test-Gate 'A check from long before the build' '^REFUSED: These checks are dated before.*1 USB' { Set-Day '2020-01-15' }
+    Test-Gate 'A check between the commit and the build' '^REFUSED: These checks are dated before.*1 USB' { Set-Day (Format-Day -5) }
+    Test-Gate 'A check on the day before the build' '^REFUSED: These checks are dated before.*1 USB' { Set-Day (Format-Day -1) }
+    Test-Gate 'A check on the day of the build' $allowed { Set-Day (Format-Day 0) }
+    Test-Gate 'A check on the day after the build' $allowed { Set-Day (Format-Day 1) }
+    Test-Gate 'A check dated tomorrow' '^REFUSED: These checks are dated.*in the future.*1 USB' { Set-Day ([DateTime]::UtcNow.AddDays(1).ToString('yyyy-MM-dd')) }
+    Test-Gate 'A day that doesn''t exist' "^REFUSED: These checks on real equipment aren't done: 1 USB.*-02-30" { Set-Day "$([DateTime]::UtcNow.Year)-02-30" }
+    Test-Gate 'A date in another order' "^REFUSED: These checks on real equipment aren't done: 1 USB" { Set-Day $day.ToString('dd-MM-yyyy') }
+
+    # The build time itself
+    function Set-BuildTime($text) { Push-Change { Edit-Checklist $args[0] '(built at:) \S+' "`$1 $text" }.GetNewClosure() }
+    Test-Gate 'An earlier build time, to make an old check count' '^REFUSED: The checklist says the packages were built at .+, but they contain files from' { Set-BuildTime "$(Format-Day -5)T12:00:00Z"; Set-Day (Format-Day -5) }
+    Test-Gate 'A build time after the upload' "^REFUSED: .+ was uploaded at .+, which doesn't fit the build time" { Set-BuildTime "$(Format-Day 1)T12:00:00Z" }
+    Test-Gate 'A build time that isn''t one' '^REFUSED: The checklist needs exactly one line "Tested files were built at' { Set-BuildTime "$(Format-Day 0)T25:00:00Z" }
+    Test-Gate 'No build time' '^REFUSED: The checklist needs exactly one line "Tested files were built at' { Push-Change { Edit-Checklist $args[0] '(?m)^Tested files were built at: .*\n' '' } }
+    Test-Gate 'A newer installer, with its checksum but the old build time' "^REFUSED: Pathly-1\.0\.0-Setup-x64\.exe was uploaded at .+, which doesn't fit" {
+        $old = Get-Sha "$remote\$($packages[2])"; Update-Asset $packages[2] 'newer'; $new = Get-Sha "$remote\$($packages[2])"
+        Update-Asset 'SHA256SUMS.txt' ([IO.File]::ReadAllText("$remote\SHA256SUMS.txt").Replace($old, $new))
+        ($draft.assets | Where-Object name -eq $packages[2]).created_at = "$(Format-Day 1)T12:00:00Z"
+        Push-Change { Edit-Checklist $args[0] $old $new }.GetNewClosure()
+    }
+    Test-Gate 'A package uploaded by hand' "^REFUSED: Pathly-1\.0\.0-Setup-x64\.exe wasn't uploaded by the release workflow" {} { ($draft.assets | Where-Object name -eq $packages[2]).uploader.login = 'someone' }
 
     # Source and files
     Test-Gate 'The program is newer than the packages' '^REFUSED: Changed since the packages were built.*src/app\.cs' { Push-Change { Write-Text "$($args[0])\src\app.cs" 'other' } }

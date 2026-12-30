@@ -17,6 +17,8 @@ function Read-Draft {
     if ($found.Count -ne 1) { throw "There must be exactly one draft of $Version, but there are $($found.Count)." }
     $found[0]
 }
+# PowerShell 7 already turns the times in GitHub's answers into dates, the PowerShell in Windows doesn't.
+function Get-Utc($time) { if ($time -is [DateTime]) { $time.ToUniversalTime() } else { [DateTimeOffset]::Parse($time, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime } }
 # Everything about a draft that decides what would be published.
 function Get-Print($draft) {
     (@($draft.id, $draft.draft, $draft.prerelease, $draft.target_commitish) + @($draft.assets | Sort-Object name | ForEach-Object { $_.name, $_.id, $_.size, $_.digest, $_.updated_at })) -join '|'
@@ -33,9 +35,9 @@ if ($main -ne $run) {
 # 2. The checklist, completely, as it is now.
 $hardware = & "$PSScriptRoot\hardware.ps1"
 $commit = $hardware.Commit
-$built = git show -s --format=%cs $commit
+git cat-file -e "$commit^{commit}"
 if ($LASTEXITCODE) { throw "The commit $commit from the checklist doesn't exist." }
-& "$PSScriptRoot\check-approval.ps1" -Version $Version -Publish -NotBefore $built
+& "$PSScriptRoot\check-approval.ps1" -Version $Version -Publish
 
 # 3. The source. Only texts, tests and checks may be newer than the packages.
 git merge-base --is-ancestor $commit $main
@@ -67,7 +69,24 @@ foreach ($name in $packages) {
     if ("sha256:$hash" -ne ($draft.assets | Where-Object name -eq $name).digest) { throw "$name doesn't match the checksum GitHub has for it." }
 }
 
-# 6. All of this took a while, so look once more.
+# 6. The build time, on which the oldest acceptable check depends. The commit may be much older than the packages.
+#    The ZIPs, whose checksums were just compared, contain the time their files were written (the runners use UTC).
+#    The installer has no such time. But the workflow uploads all files right after building them, and GitHub records when.
+$built = $hardware.Built
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$written = foreach ($name in $packages -like '*.zip') {
+    $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "$Folder\$name"))
+    try { $zip.Entries | ForEach-Object { $_.LastWriteTime.DateTime } } finally { $zip.Dispose() }
+}
+$written = ($written | Measure-Object -Maximum).Maximum
+if ($built -lt $written) { throw "The checklist says the packages were built at $($built.ToString('s'))Z, but they contain files from $($written.ToString('s'))Z." }
+foreach ($asset in $draft.assets) {
+    if ($asset.uploader.login -ne 'github-actions[bot]') { throw "$($asset.name) wasn't uploaded by the release workflow." }
+    $uploaded = Get-Utc $asset.created_at
+    if ($uploaded -lt $built -or $uploaded -gt $built.AddMinutes(10)) { throw "$($asset.name) was uploaded at $($uploaded.ToString('s'))Z, which doesn't fit the build time in the checklist, $($built.ToString('s'))Z." }
+}
+
+# 7. All of this took a while, so look once more.
 if ((Read-Main) -ne $main) { throw 'main changed during these checks. Start a new run.' }
 if ((Get-Print (Read-Draft)) -ne (Get-Print $draft)) { throw 'The draft changed during these checks. Start a new run.' }
-"The draft of $Version may be published: 12 checks approved, 3 packages are the tested ones, built from $commit."
+"The draft of $Version may be published: 12 checks approved, 3 packages are the tested ones, built from $commit at $($built.ToString('s'))Z."
