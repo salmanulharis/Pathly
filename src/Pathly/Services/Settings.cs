@@ -41,6 +41,9 @@ public sealed class Settings
         // The file can be edited by hand.
         Destinations ??= [];
         ColumnWidths ??= [];
+        if (!RememberDestinations) Destinations = [];
+        if (!Enum.IsDefined(Theme)) Theme = AppTheme.System;
+        if (string.IsNullOrWhiteSpace(Shortcut)) Shortcut = "Ctrl+Alt+P";
         if (!(Width >= 400 && Width < 20000)) Width = 1080;
         if (!(Height >= 300 && Height < 20000)) Height = 700;
         return this;
@@ -51,7 +54,8 @@ public sealed class Settings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, SettingsJson.Default.Settings));
+            var (path, json) = (FilePath, JsonSerializer.Serialize(this, SettingsJson.Default.Settings));
+            Task.Run(() => Core.Operations.SafeFile.WriteTextAsync(path, json, new System.Text.UTF8Encoding(false))).GetAwaiter().GetResult();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // losing a preference is harmless
     }

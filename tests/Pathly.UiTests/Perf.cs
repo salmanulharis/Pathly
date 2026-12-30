@@ -8,105 +8,240 @@ using Pathly.ViewModels;
 
 namespace Pathly.UiTests;
 
-/// <summary>Measures the window with large lists. Uses nothing newer than Phase 01, so both versions can be compared with the same code.</summary>
+/// <summary>
+/// Measures the window with large, realistic lists of real files. Uses nothing newer than Phase 02 except by name, so
+/// that version can be measured with the same code. Scenarios: existing, mixed, missing, names, network, select, cycles, locate.
+/// </summary>
 internal static class Perf
 {
-    private const int Repeats = 5;
+    private static string _folder = "";
 
-    public static async Task<int> RunAsync(int[] sizes)
+    public static async Task<int> RunAsync(string scenario)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "PathlyTests", Guid.NewGuid().ToString("N"))).FullName;
+        _folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "PathlyTests", Guid.NewGuid().ToString("N"))).FullName;
         try
         {
-            for (var i = 0; i < 400; i++) File.WriteAllText(Path.Combine(folder, $"existing {i:000}.txt"), "x");
-            if (sizes.Length == 0) { await Memory(folder); return 0; } // memory alone, in a fresh process
-            await Measure(folder, 1000, 2, report: false); // warm-up: JIT and first use of the network and Shell code
-            foreach (var size in sizes) await Measure(folder, size, Repeats, report: true);
+            await List([.. Existing(500), .. Missing(500)], 2, null); // warm-up: JIT and first use of the network and Shell code
+            switch (scenario)
+            {
+                case "existing": foreach (var n in new[] { 1000, 5000, 10000 }) await List(Existing(n), 4, $"{n,6} existing files"); break;
+                case "mixed": foreach (var n in new[] { 1000, 5000, 10000 }) await List([.. Existing(n * 6 / 10), .. Missing(n * 3 / 10), .. Folders(n / 10)], 4, $"{n,6} mixed (60% files, 30% missing, 10% folders)"); break;
+                case "missing": foreach (var n in new[] { 1000, 5000, 10000 }) await List([.. Existing(n / 10), .. Missing(n * 9 / 10)], 4, $"{n,6} mostly missing (90%)"); break;
+                case "names": await List(SameName(5000), 4, "  5000 files with one name in 5,000 folders"); break;
+                case "network": await Network(); break;
+                case "select": await Select(); break;
+                case "cycles": await Cycles(); break;
+                case "locate": await Locate(); break;
+                default: return 2;
+            }
         }
-        finally { Directory.Delete(folder, true); }
+        finally { Directory.Delete(_folder, true); }
         return 0;
     }
 
-    private static string Lines(string folder, int count, int run) => string.Join("\r\n",
-        Enumerable.Range(0, count).Select(i => Path.Combine(folder, i % 5 == 0 ? $"missing {run} {i}.txt" : i < 400 ? $"existing {i:000}.txt" : $@"sub {i % 40}\file {i}.docx")));
+    // ---------- Disposable files ----------
 
-    private static async Task Measure(string folder, int count, int repeats, bool report)
+    private static readonly string[] Extensions = [".txt", ".docx", ".pdf", ".jpg", ".xlsx", ".png", ".cs", ".mp4"];
+
+    private static string[] Make(int count, Func<int, string> name)
     {
-        var names = new[] { "paste total", "paste pause", "recheck total", "recheck pause", "select all pause", "search pause", "sort pause", "append one pause" };
-        var values = names.ToDictionary(n => n, _ => new List<double>());
+        var paths = Enumerable.Range(0, count).Select(i => Path.Combine(_folder, name(i))).ToArray();
+        foreach (var folder in paths.Select(p => Path.GetDirectoryName(p)!).Distinct()) Directory.CreateDirectory(folder);
+        Parallel.ForEach(paths, new ParallelOptions { MaxDegreeOfParallelism = 6 }, p => { if (!File.Exists(p)) File.WriteAllText(p, "x"); });
+        return paths;
+    }
+
+    private static string[] Existing(int count) => Make(count, i => $@"files\{i / 250:00}\document {i:00000}{Extensions[i % Extensions.Length]}");
+    private static string[] SameName(int count) => Make(count, i => $@"same\{i / 100:00}\{i:00000}\report.docx");
+    private static string[] Missing(int count) => Enumerable.Range(0, count).Select(i => Path.Combine(_folder, $@"files\{i / 250:00}\gone {i:00000}.docx")).ToArray();
+    private static string[] Folders(int count) => Enumerable.Range(0, count).Select(i => Directory.CreateDirectory(Path.Combine(_folder, $@"folders\{i:0000}")).FullName).ToArray();
+
+    // ---------- Scenarios ----------
+
+    private static async Task List(string[] paths, int repeats, string? label)
+    {
+        // Interleaved, as a real list would be, but the same on every run.
+        paths = [.. paths.Select((p, i) => (p, Order: i * 7919L % paths.Length)).OrderBy(x => x.Order).Select(x => x.p)];
+        var values = new Dictionary<string, List<double>>();
         for (var run = 0; run < repeats; run++)
         {
             var h = new Harness(new Settings());
             await Harness.Idle();
+            void Note(string name, double value) { if (!values.TryGetValue(name, out var list)) values[name] = list = []; list.Add(value); }
             async Task Step(string name, Func<Task> start, bool untilChecked)
             {
-                using var probe = new PauseProbe();
-                var clock = Stopwatch.StartNew();
-                await start();
-                while (untilChecked && (h.Model.IsChecking || h.Model.Items.Count == 0)) await Task.Delay(5);
-                await Harness.Idle();
-                var total = clock.Elapsed.TotalMilliseconds;
-                if (untilChecked && values.TryGetValue(name + " total", out var totals)) totals.Add(total);
-                values[name + " pause"].Add(probe.Longest);
+                var (total, pause) = await Timed(async () =>
+                {
+                    await start();
+                    while (untilChecked && (h.Model.IsChecking || h.Model.Items.Count == 0)) await Task.Delay(5);
+                });
+                if (untilChecked) Note(name + " total", total);
+                Note(name + " pause", pause);
             }
-            Clipboard.SetText(Lines(folder, count, run));
+            Clipboard.SetText(string.Join("\r\n", paths));
             await Step("paste", () => h.Press(Key.V, ModifierKeys.Control), true);
+            if (h.Model.Items.Count != paths.Length) throw new InvalidOperationException($"{h.Model.Items.Count} of {paths.Length} were added.");
             await Step("recheck", () => { h.Model.RecheckAll.Execute(null); return Task.CompletedTask; }, true);
-            await Step("select all", () => { ((ListView)h.Window.FindName("Results")).SelectAll(); return Task.CompletedTask; }, false);
-            await Step("search", async () => { h.Model.SearchText = "existing"; await Task.Delay(200); }, false);
+            await Step("scroll", async () =>
+            {
+                var list = (ListView)h.Window.FindName("Results");
+                for (var i = 0; i < 20; i++) { list.ScrollIntoView(h.Model.Items[i * (paths.Length - 1) / 19]); await Harness.Idle(); }
+            }, false);
+            await Step("search", async () => { h.Model.SearchText = "document"; await Task.Delay(200); }, false);
             h.Model.SearchText = "";
             await Task.Delay(200);
             await Step("sort", () => { h.Model.SortBy(SortColumn.Name); return Task.CompletedTask; }, false);
-            await Step("append one", () => { h.Model.AddLines([Path.Combine(folder, "one more.txt")]); return Task.CompletedTask; }, true);
+            Note("clear pause", (await Timed(() => { h.Model.Clear.Execute(null); return Task.CompletedTask; })).Pause);
+            if (h.Model.GetType().GetProperty("UndoList")?.GetValue(h.Model) is Command undo) await Step("undo", () => { undo.Execute(null); return Task.CompletedTask; }, true);
             h.Window.Close();
             await Harness.Idle();
         }
-        if (report) Console.WriteLine($"{count,6}  " + string.Join("  ", names.Select(n => $"{n} {Median(values[n]):0}")) + $"  (each paste pause: {string.Join(", ", values["paste pause"].Select(v => $"{v:0}"))})");
+        if (label is not null) Console.WriteLine(label + "\n        " + string.Join("  ", values.Select(v => $"{v.Key} {Median(v.Value):0}")));
     }
 
-    private static double Median(List<double> v) => v.Order().ElementAt(v.Count / 2);
+    private static async Task Network()
+    {
+        var local = Existing(1000);
+        // Reserved, so it can never be a real server. Windows has to find that out for itself.
+        var remote = Enumerable.Range(0, 200).Select(i => $@"\\pathly-test.invalid\share{i % 4}\file {i}.txt").ToArray();
+        var h = new Harness(new Settings());
+        await Harness.Idle();
+        Clipboard.SetText(string.Join("\r\n", local.Zip(Enumerable.Range(0, 1000), (p, i) => i % 5 == 0 ? remote[i / 5] + "\r\n" + p : p)));
+        double localDone = 0;
+        var (total, pause) = await Timed(async () =>
+        {
+            var clock = Stopwatch.StartNew();
+            await h.Press(Key.V, ModifierKeys.Control);
+            while (h.Model.IsChecking || h.Model.Items.Count == 0)
+            {
+                if (localDone == 0 && h.Model.Items.Count > 0 && h.Model.Items.Where(i => i.Entry.Value[0] != '\\').All(i => i.ExistsLocally)) localDone = clock.Elapsed.TotalMilliseconds;
+                await Task.Delay(5);
+            }
+        });
+        Console.WriteLine($"1,000 local files + 200 on an unreachable server\n        local files done {localDone:0}  everything {total:0}  longest pause {pause:0}  statuses {string.Join(", ", h.Model.Items.GroupBy(i => i.StatusText).Select(g => $"{g.Key} {g.Count()}"))}");
+        h.Window.Close();
+    }
 
-    /// <summary>Rechecks the same 5,000 entries again and again. Only natural garbage collection takes place while measuring.</summary>
-    private static async Task Memory(string folder)
+    private static async Task Select()
     {
         var h = new Harness(new Settings());
-        h.Model.AddLines([Lines(folder, 5000, 0)]);
-        while (h.Model.IsChecking || h.Model.Items.Count == 0) await Task.Delay(10);
-        var readings = new List<string>();
-        for (var i = 1; i <= 60; i++)
+        Clipboard.SetText(string.Join("\r\n", Existing(10000)));
+        await h.Press(Key.V, ModifierKeys.Control);
+        while (h.Model.IsChecking || h.Model.Items.Count == 0) await Task.Delay(5);
+        var list = (Controls.ResultsList)h.Window.FindName("Results");
+        var all = await Timed(() => { list.SelectAll(); return Task.CompletedTask; });
+        var none = await Timed(() => { list.UnselectAll(); return Task.CompletedTask; });
+        var many = await Timed(async () => { for (var i = 0; i < 40; i++) { list.Select(h.Model.Items.Where((_, n) => n % 40 >= i).ToList()); await Harness.Idle(); } });
+        var single = await Timed(async () => { for (var i = 0; i < 200; i++) { list.SelectedItem = h.Model.Items[i]; await Harness.Idle(); } });
+        Console.WriteLine($"10,000 rows: select all {all.Pause:0}, select none {none.Pause:0}, 40 changes of up to 10,000 selected: {many.Total / 40:0} each, longest pause {many.Pause:0}; 200 single selections: {single.Total / 200:0.0} each, longest {single.Pause:0}");
+        h.Window.Close();
+    }
+
+    /// <summary>The same work again and again. Only natural garbage collection takes place while measuring.</summary>
+    private static async Task Cycles()
+    {
+        var paths = string.Join("\r\n", [.. Existing(4000), .. Missing(1000)]);
+        var h = new Harness(new Settings());
+        async Task Settle() { while (h.Model.IsChecking || h.Model.Items.Count == 0) await Task.Delay(5); }
+        string Now() { using var me = Process.GetCurrentProcess(); return $"{me.PrivateMemorySize64 >> 20} MB / {me.HandleCount} handles / {me.Threads.Count} threads"; }
+        Clipboard.SetText(paths);
+        await h.Press(Key.V, ModifierKeys.Control);
+        await Settle();
+        var undo = h.Model.GetType().GetProperty("UndoList")?.GetValue(h.Model) as Command;
+        Console.WriteLine("clear, " + (undo is null ? "" : "undo, clear, ") + "paste, recheck and stop part-way with 5,000 entries\n        start  " + Now());
+        for (var i = 1; i <= 40; i++)
         {
+            h.Model.Clear.Execute(null);
+            await Harness.Idle();
+            if (undo is not null) { undo.Execute(null); await Settle(); h.Model.Clear.Execute(null); await Harness.Idle(); }
+            await h.Press(Key.V, ModifierKeys.Control);
+            await Settle();
             h.Model.RecheckAll.Execute(null);
-            while (h.Model.IsChecking) await Task.Delay(5);
-            if (i % 10 != 0) continue;
-            using var me = Process.GetCurrentProcess();
-            readings.Add($"{me.PrivateMemorySize64 >> 20}");
+            await Task.Delay(10);
+            h.Model.StopChecking();
+            h.Model.RecheckAll.Execute(null);
+            await Settle();
+            if (i % 10 == 0) Console.WriteLine($"        {i,5}  {Now()}");
         }
-        Console.WriteLine($"memory  private MB after 10..60 rechecks of 5,000: {string.Join(", ", readings)}");
         await Task.Delay(500);
         using var process = Process.GetCurrentProcess();
         var before = process.TotalProcessorTime;
         await Task.Delay(5000);
         process.Refresh();
-        Console.WriteLine($"idle    CPU with 5,000 results: {(process.TotalProcessorTime - before).TotalMilliseconds:0} ms in 5 s");
+        Console.WriteLine($"        idle   {(process.TotalProcessorTime - before).TotalMilliseconds:0} ms of CPU in 5 s with 5,000 results");
         // Only now, after the last reading: what is really retained, as opposed to garbage not collected yet.
-        Console.WriteLine($"live    managed memory: {GC.GetTotalMemory(forceFullCollection: true) >> 20} MB with results");
-        h.Model.Clear.Execute(null);
-        await Task.Delay(300);
-        Console.WriteLine($"live    managed memory: {GC.GetTotalMemory(forceFullCollection: true) >> 20} MB after clearing");
+        Console.WriteLine($"        live   {GC.GetTotalMemory(forceFullCollection: true) >> 20} MB managed with results");
         h.Window.Close();
     }
+
+    private static async Task Locate()
+    {
+        SameName(5000);
+        Existing(5000);
+        var missing = Enumerable.Range(0, 500).Select(i => Path.Combine(_folder, "nowhere", $"document {i * 8:00000}.txt")).Append(Path.Combine(_folder, "nowhere", "report.docx"));
+        var h = new Harness(new Settings());
+        Clipboard.SetText(string.Join("\r\n", missing));
+        await h.Press(Key.V, ModifierKeys.Control);
+        while (h.Model.IsChecking || h.Model.Items.Count == 0) await Task.Delay(5);
+        h.Model.PickFolders = _ => [_folder];
+        var (total, pause) = await Timed(async () =>
+        {
+            h.Model.LocateAllMissing.Execute(null);
+            await h.DialogOpen();
+            var dialog = (LocateDialog)h.Model.Dialog!;
+            while (!dialog.IsIdle || !dialog.HasRows) await Task.Delay(5);
+        });
+        var open = (LocateDialog)h.Model.Dialog!;
+        Console.WriteLine($"501 missing names among 10,000 files: {total:0} total, longest pause {pause:0}, {open.Rows.OfType<LocateCandidate>().Count():N0} matches listed\n        {open.Status}");
+        open.Dismiss();
+        await Harness.Idle();
+        // Stopping: a large tree that is only read.
+        var threads = Threads();
+        h.Model.PickFolders = _ => [Environment.GetFolderPath(Environment.SpecialFolder.Windows)];
+        var stops = new List<double>();
+        for (var i = 0; i < 15; i++)
+        {
+            h.Model.LocateAllMissing.Execute(null);
+            await h.DialogOpen();
+            var dialog = (LocateDialog)h.Model.Dialog!;
+            await Task.Delay(80);
+            var clock = Stopwatch.StartNew();
+            dialog.Stop.Execute(null);
+            while (!dialog.IsIdle) await Task.Delay(1);
+            stops.Add(clock.Elapsed.TotalMilliseconds);
+            dialog.Dismiss();
+            await Harness.Idle();
+        }
+        Console.WriteLine($"stopping a search 15 times: median {Median(stops):0}, slowest {stops.Max():0}; threads {threads} before, {Threads()} after");
+        h.Window.Close();
+
+        static int Threads() { using var me = Process.GetCurrentProcess(); return me.Threads.Count; }
+    }
+
+    // ---------- Measuring ----------
+
+    private static async Task<(double Total, double Pause)> Timed(Func<Task> work)
+    {
+        await Harness.Idle();
+        using var probe = new PauseProbe();
+        var clock = Stopwatch.StartNew();
+        await work();
+        await Harness.Idle();
+        return (clock.Elapsed.TotalMilliseconds, probe.Longest);
+    }
+
+    private static double Median(List<double> v) => v.Order().ElementAt(v.Count / 2);
 
     /// <summary>Asks the UI thread for attention all the time and remembers the longest wait: what a user would feel as a freeze.</summary>
     private sealed class PauseProbe : IDisposable
     {
         private readonly CancellationTokenSource _stop = new();
-        private readonly Task _loop;
         public double Longest { get; private set; }
 
         public PauseProbe()
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
-            _loop = Task.Run(async () =>
+            _ = Task.Run(async () =>
             {
                 while (!_stop.IsCancellationRequested)
                 {

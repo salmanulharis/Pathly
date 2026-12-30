@@ -10,7 +10,6 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Pathly.Controls;
 using Pathly.Core.Input;
-using Pathly.Core.Operations;
 using Pathly.Services;
 using Pathly.ViewModels;
 
@@ -19,7 +18,7 @@ namespace Pathly;
 /// <summary>View concerns only: window frame, keyboard routing, drag and drop, and column layout.</summary>
 public partial class MainWindow : Window
 {
-        private readonly MainViewModel _model;
+    private readonly MainViewModel _model;
     private bool _readyToClose, _showingSelectAll, _arranging, _dialogsLoaded;
 
     public MainWindow(MainViewModel model)
@@ -33,27 +32,27 @@ public partial class MainWindow : Window
 
         model.PickFolder = title =>
         {
-            var dialog = new OpenFolderDialog { Title = title };
+            var dialog = new OpenFolderDialog { Title = title, AddToRecent = false };
             return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
         };
         model.PickFolders = title =>
         {
-            var dialog = new OpenFolderDialog { Title = title, Multiselect = true };
+            var dialog = new OpenFolderDialog { Title = title, Multiselect = true, AddToRecent = false };
             return dialog.ShowDialog(this) == true ? dialog.FolderNames : [];
         };
         model.PickFiles = () =>
         {
-            var dialog = new OpenFileDialog { Title = "Choose files to check", Multiselect = true, DereferenceLinks = false };
+            var dialog = new OpenFileDialog { Title = "Choose files to check", Multiselect = true, DereferenceLinks = false, AddToRecent = false };
             return dialog.ShowDialog(this) == true ? dialog.FileNames : [];
         };
         model.PickTextFile = () =>
         {
-            var dialog = new OpenFileDialog { Title = "Import a list of paths", Filter = "Text files|*.txt|All files|*.*" };
+            var dialog = new OpenFileDialog { Title = "Import a list of paths", Filter = "Lists of paths|*.txt;*.csv;*.tsv|All files|*.*", AddToRecent = false };
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         };
         model.PickSaveFile = (title, extension) =>
         {
-            var dialog = new SaveFileDialog { Title = title, FileName = "Pathly list", DefaultExt = extension, Filter = extension == "csv" ? "CSV file|*.csv" : "Text file|*.txt" };
+            var dialog = new SaveFileDialog { Title = title, FileName = "Pathly list", DefaultExt = extension, Filter = extension == "csv" ? "CSV file|*.csv" : "Text file|*.txt", AddToRecent = false };
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         };
         AboutText.Text = $"Pathly {typeof(App).Assembly.GetName().Version!.ToString(3)}. Checked paths are never saved.";
@@ -95,6 +94,9 @@ public partial class MainWindow : Window
         CommandManager.AddPreviewCanExecuteHandler(QuickAdd, OnInputCanPaste);
         CommandManager.AddPreviewExecutedHandler(QuickAdd, OnQuickAddPaste);
         Results.PreviewKeyDown += OnResultsKeyDown;
+        Results.PreviewMouseLeftButtonDown += OnRowPressed;
+        Results.PreviewMouseMove += OnRowDragged;
+        Results.PreviewMouseLeftButtonUp += OnRowReleased;
         Results.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnColumnResized), handledEventsToo: true);
         Results.AddHandler(MouseDoubleClickEvent, new MouseButtonEventHandler(OnColumnEdgeDoubleClick), handledEventsToo: true);
         PreviewKeyDown += OnWindowKeyDown;
@@ -113,6 +115,10 @@ public partial class MainWindow : Window
                 break;
             case nameof(MainViewModel.IsEditorVisible):
                 OnEditorToggled();
+                break;
+            case nameof(MainViewModel.UndoText):
+                // The list changed underneath the text box, so its own undo steps no longer fit.
+                Dispatcher.BeginInvoke(() => { InputBox.IsUndoEnabled = false; InputBox.IsUndoEnabled = true; }, DispatcherPriority.Input);
                 break;
             case nameof(MainViewModel.SelectionText):
                 FitToWidth();
@@ -175,7 +181,12 @@ public partial class MainWindow : Window
         DockPanel.SetDock(SearchRow, narrow ? Dock.Bottom : Dock.Right);
         SearchRow.Margin = new Thickness(0, narrow ? 6 : 0, 0, 0);
         SearchFrame.Width = narrow ? double.NaN : 200;
-        Resources["DialogListHeight"] = Math.Clamp(ActualHeight - 290, 120, 280); // so the search panel fits the smallest window
+        // Every dialog fits the smallest window and uses the room of a larger one.
+        Resources["DialogListHeight"] = Math.Clamp(ActualHeight - 310, 110, 440);
+        Resources["DetailsHeight"] = Math.Clamp(ActualHeight - 250, 150, 460);
+        Resources["SmallListHeight"] = Math.Clamp(ActualHeight - 350, 64, 184);
+        Resources["ExtractTextHeight"] = Math.Clamp(ActualHeight * 0.2, 70, 150);
+        Resources["ExtractListHeight"] = Math.Clamp(ActualHeight * 0.8 - 250, 80, 380);
     }
 
     // ---------- Keyboard ----------
@@ -195,6 +206,8 @@ public partial class MainWindow : Window
         else if (e.Key == Key.L && modifiers == ModifierKeys.Control) { _model.ExpandInput.Execute(null); InputBox.Focus(); e.Handled = true; }
         else if (e.Key == Key.F5) { _model.RecheckAll.Execute(null); e.Handled = true; }
         else if (e.Key == Key.V && modifiers == ModifierKeys.Control && Keyboard.FocusedElement is not TextBox) { _model.Paste.Execute(null); e.Handled = true; }
+        // Text boxes undo their own typing first.
+        else if (e.Key == Key.Z && modifiers == ModifierKeys.Control && Keyboard.FocusedElement is not TextBox { CanUndo: true }) { _model.UndoList.Execute(null); e.Handled = true; }
     }
 
     private void OnInputKeyDown(object sender, KeyEventArgs e)
@@ -219,19 +232,19 @@ public partial class MainWindow : Window
         {
             var text = QuickAdd.Text.Trim();
             QuickAdd.Clear();
-            _model.AddLines([text], alwaysCheck: true);
+            _ = _model.AddLines([text], alwaysCheck: true);
         }
         else if (e.Key == Key.Down) FocusResults();
         else return;
         e.Handled = true;
     }
 
-    private void OnQuickAddPaste(object sender, ExecutedRoutedEventArgs e)
+    private async void OnQuickAddPaste(object sender, ExecutedRoutedEventArgs e)
     {
         if (e.Command != ApplicationCommands.Paste) return;
         e.Handled = true;
         // Whole paths join the list straight away. Anything else is a fragment the user is still typing.
-        if (QuickAdd.Text.Length > 0 && ClipboardService.GetText() is { } text && !HoldsPaths(text)) QuickAdd.SelectedText = text.ReplaceLineEndings(" ").Trim();
+        if (QuickAdd.Text.Length > 0 && (await ClipboardService.ReadAsync())?.Text is { } text && !HoldsPaths(text)) QuickAdd.SelectedText = text.ReplaceLineEndings(" ").Trim();
         else _model.Paste.Execute(null);
     }
 
@@ -248,8 +261,9 @@ public partial class MainWindow : Window
     private void OnResultsKeyDown(object sender, KeyEventArgs e)
     {
         if (e.OriginalSource is TextBox or GridViewColumnHeader || (e.OriginalSource is CheckBox && e.Key == Key.Enter)) return;
-        var command = (e.Key, Keyboard.Modifiers) switch
+        var command = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers) switch
         {
+            (Key.Enter, ModifierKeys.Alt) => _model.ShowDetails,
             (Key.C, ModifierKeys.Control) => _model.HasLocal ? _model.CopyFiles : _model.CopyPaths,
             (Key.C, ModifierKeys.Control | ModifierKeys.Shift) => _model.CopyPaths,
             (Key.X, ModifierKeys.Control) => _model.CutFiles,
@@ -278,17 +292,18 @@ public partial class MainWindow : Window
         if (e.Command == ApplicationCommands.Paste) (e.CanExecute, e.Handled) = (true, true);
     }
 
-    private void OnInputPaste(object sender, ExecutedRoutedEventArgs e)
+    private async void OnInputPaste(object sender, ExecutedRoutedEventArgs e)
     {
         if (e.Command != ApplicationCommands.Paste) return;
         e.Handled = true;
-        var text = ClipboardService.GetFiles() is { } files ? string.Join(Environment.NewLine, files.Paths) : ClipboardService.GetText();
+        if (await ClipboardService.ReadAsync() is not { } content) { _model.ClipboardBusy(); return; }
+        var text = content.Files is { } files ? string.Join(Environment.NewLine, files.Paths) : content.Text;
         if (string.IsNullOrEmpty(text)) return;
 
         var isBatch = HoldsPaths(text);
         if (isBatch && InputBox.SelectionLength == 0 && InputBox.CaretIndex >= InputBox.Text.AsSpan().TrimEnd().Length)
         {
-            _model.AddLines([text.Trim('\r', '\n')]);
+            _ = _model.AddLines([text.Trim('\r', '\n')]);
             return;
         }
         if (isBatch && InputBox.SelectionLength == 0)
@@ -305,10 +320,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Looks at the first lines only, so a huge paste isn't parsed twice.</summary>
-    private static bool HoldsPaths(string text)
+    private bool HoldsPaths(string text)
     {
         var end = text.Length > 4096 ? text.LastIndexOf('\n', 4096) : -1;
-        return InputParser.Parse(end > 0 ? text[..end] : text).Entries.Any(entry => entry.Kind != EntryKind.Invalid);
+        return InputParser.Parse(end > 0 ? text[..end] : text, _model.BaseFolder).Entries.Any(entry => entry.Kind != EntryKind.Invalid);
     }
 
     // ---------- Drag and drop ----------
@@ -317,7 +332,7 @@ public partial class MainWindow : Window
     {
         var files = e.Data.GetDataPresent(DataFormats.FileDrop);
         if (!files && (!e.Data.GetDataPresent(DataFormats.UnicodeText) || InputBox.IsMouseOver)) return; // let the text box handle text
-        e.Effects = _model.Dialog is null ? e.AllowedEffects & (DragDropEffects.Copy | DragDropEffects.Link) : DragDropEffects.None;
+        e.Effects = _model.Dialog is null && !_draggingOut ? e.AllowedEffects & (DragDropEffects.Copy | DragDropEffects.Link) : DragDropEffects.None;
         if (e.Effects.HasFlag(DragDropEffects.Copy)) e.Effects = DragDropEffects.Copy;
         e.Handled = true;
         if (e.Effects != DragDropEffects.None) DropOverlay.Visibility = Visibility.Visible;
@@ -329,14 +344,74 @@ public partial class MainWindow : Window
         var handled = e.Data.GetDataPresent(DataFormats.FileDrop) || !InputBox.IsMouseOver;
         // The answer defaults to every allowed effect. "Move" would invite the source app to delete its originals.
         if (handled) (e.Effects, e.Handled) = (DragDropEffects.None, true);
-        if (_model.Dialog is not null) return;
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) _model.AddLines(files);
-        else if (!InputBox.IsMouseOver && e.Data.GetData(DataFormats.UnicodeText) is string text) _model.AddLines([text.Trim()]);
+        if (_model.Dialog is not null || _draggingOut) return;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) _ = _model.AddLines(files);
+        else if (!InputBox.IsMouseOver && e.Data.GetData(DataFormats.UnicodeText) is string text) _ = _model.AddLines([text.Trim()]);
         else return;
         e.Effects = e.AllowedEffects.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Copy : e.AllowedEffects & DragDropEffects.Link;
     }
 
     private bool IsPointInside(Point p) => p.X > 0 && p.Y > 0 && p.X < ActualWidth && p.Y < ActualHeight;
+
+    // ---------- Dragging files out ----------
+
+    private Point _pressedAt;
+    private ListViewItem? _pressedRow;
+    private bool _selectOnRelease, _draggingOut;
+
+    /// <summary>Hands the files to Windows. Replaced by tests, which have no real mouse.</summary>
+    internal Func<DataObject, DragDropEffects, DragDropEffects>? StartDrag { get; set; }
+
+    private void OnRowPressed(object sender, MouseButtonEventArgs e)
+    {
+        (_pressedRow, _selectOnRelease) = (null, false);
+        for (var d = e.OriginalSource as DependencyObject; d is not null && d != Results; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is CheckBox or ScrollBar or GridViewColumnHeader) return;
+            if (d is ListViewItem row) { _pressedRow = row; break; }
+        }
+        _pressedAt = e.GetPosition(this);
+        // Pressing one of several selected rows may be the start of a drag, so reducing the selection to it waits for the release.
+        if (_pressedRow is not { IsSelected: true } || e.ClickCount > 1 || Keyboard.Modifiers != ModifierKeys.None || Results.SelectedItems.Count < 2) return;
+        _selectOnRelease = e.Handled = true;
+        _pressedRow.Focus();
+    }
+
+    private void OnRowDragged(object sender, MouseEventArgs e)
+    {
+        if (_pressedRow is null || _draggingOut) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { _pressedRow = null; return; }
+        var moved = e.GetPosition(this) - _pressedAt;
+        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        (_pressedRow, _selectOnRelease) = (null, false);
+        if (DragOut()) e.Handled = true;
+    }
+
+    private void OnRowReleased(object sender, MouseButtonEventArgs e)
+    {
+        if (_selectOnRelease && _pressedRow is { } row && Results.ItemContainerGenerator.ItemFromContainer(row) is ResultItem item) Results.Select([item]);
+        (_pressedRow, _selectOnRelease) = (null, false);
+    }
+
+    /// <summary>Offers the selected files that exist to other programs, for copying only: "move" would let them delete the originals.</summary>
+    internal bool DragOut()
+    {
+        var paths = _model.DraggablePaths();
+        if (paths.Count == 0) return false;
+        Mouse.Capture(null);
+        var left = _model.Selection.Count - paths.Count;
+        DragHintText.Text = $"Drop to copy {MainViewModel.Count(paths.Count, "item", "items")}. The originals stay here.{(left > 0 ? $" {left:N0} left out." : "")}";
+        DragHint.Visibility = Visibility.Visible;
+        _draggingOut = true;
+        try { (StartDrag ?? ((data, effects) => DragDrop.DoDragDrop(Results, data, effects)))(ClipboardService.DragData(paths), DragDropEffects.Copy); }
+        catch (COMException) { _model.Notify(NoticeKind.Error, "The files couldn’t be dragged. Use “Copy to…” instead."); }
+        finally
+        {
+            _draggingOut = false;
+            DragHint.Visibility = DropOverlay.Visibility = Visibility.Collapsed;
+        }
+        return true;
+    }
 
     // ---------- Results list ----------
 
@@ -399,6 +474,13 @@ public partial class MainWindow : Window
         var settings = _model.Settings;
         List<(GridViewColumn Column, double Width)> shown = [(CheckColumn, 40), (NameColumn, 0)];
         if (settings.ShowLocation && width >= 640) shown.Add((LocationColumn, 0));
+        // Without room for the column, the location goes under the name.
+        var template = (DataTemplate)Resources[settings.ShowLocation && width < 640 ? "NameAndLocation" : "NameOnly"];
+        if (NameColumn.CellTemplate != template)
+        {
+            NameColumn.CellTemplate = template;
+            Resources["RowHeight"] = settings.ShowLocation && width < 640 ? 48.0 : 38.0;
+        }
         shown.Add((StatusColumn, width >= 640 ? 172 : 132));
         if (settings.ShowSize && width >= 440) shown.Add((SizeColumn, 84));
         if (settings.ShowModified && width >= 860) shown.Add((ModifiedColumn, 150));
@@ -449,8 +531,6 @@ public partial class MainWindow : Window
     private void OnRowMenu(object sender, RoutedEventArgs e) => Open(Menu("RowMenu"), sender, PlacementMode.Top);
     private void OnListMenu(object sender, RoutedEventArgs e) => Open(Menu("ListMenu"), sender, PlacementMode.Bottom);
     private void OnBrowse(object sender, RoutedEventArgs e) => Open(Menu("BrowseMenu"), sender, PlacementMode.Bottom);
-    private void OnCopyTo(object sender, RoutedEventArgs e) => ChooseDestination(TransferKind.Copy, sender);
-    private void OnMoveTo(object sender, RoutedEventArgs e) => ChooseDestination(TransferKind.Move, sender);
 
     private void Open(ContextMenu menu, object button, PlacementMode placement)
     {
@@ -458,18 +538,6 @@ public partial class MainWindow : Window
         menu.PlacementTarget = (UIElement)button;
         menu.Placement = placement;
         menu.IsOpen = true;
-    }
-
-    /// <summary>Goes straight to the folder picker until there are recent destinations to offer.</summary>
-    private void ChooseDestination(TransferKind kind, object button)
-    {
-        if (!_model.HasDestinations) { _model.CopyOrMoveTo(kind, null); return; }
-        var menu = new ContextMenu();
-        foreach (var path in _model.RecentDestinations)
-            menu.Items.Add(new MenuItem { Icon = "\uE8B7", Header = new TextBlock { Text = path, MaxWidth = 380, TextTrimming = TextTrimming.CharacterEllipsis }, ToolTip = path, Command = new Command(() => _model.CopyOrMoveTo(kind, path)) });
-        menu.Items.Add(new Separator());
-        menu.Items.Add(new MenuItem { Icon = "\uE838", Header = "Choose another folder…", Command = new Command(() => _model.CopyOrMoveTo(kind, null)) });
-        Open(menu, button, PlacementMode.Top);
     }
 
     // ---------- Window frame ----------

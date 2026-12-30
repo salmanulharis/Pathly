@@ -4,6 +4,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Pathly.Core.Native;
 
+/// <summary>"Unknown" means it couldn't be inspected or is of a kind Pathly doesn't recognise. It is never treated as an ordinary folder.</summary>
+internal enum LinkState { NotLink, Link, Unknown }
+
 internal static class NativeMethods
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -69,6 +72,22 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleInfo info);
 
+    [StructLayout(LayoutKind.Sequential)] internal struct BasicInfo { public long Created, Accessed, Modified, Changed; public uint Attributes; }
+    [StructLayout(LayoutKind.Sequential)] internal struct TagInfo { public uint Attributes, Tag; }
+    [StructLayout(LayoutKind.Sequential)] internal struct IdInfo { public ulong Volume, Low, High; }
+
+    [DllImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out BasicInfo info, int size);
+
+    [DllImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out TagInfo info, int size);
+
+    [DllImport("kernel32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out IdInfo info, int size);
+
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetVolumePathNameW(string path, StringBuilder volumePath, int length);
@@ -86,6 +105,24 @@ internal static class NativeMethods
     [DllImport("shell32")]
     internal static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, [In] IntPtr[]? items, uint flags);
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct TypeInfo
+    {
+        public IntPtr Icon;
+        public int Index;
+        public uint Attributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string DisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string TypeName;
+    }
+
+    [DllImport("shell32", CharSet = CharSet.Unicode)]
+    internal static extern nint SHGetFileInfoW(string path, uint attributes, ref TypeInfo info, int size, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)] internal struct BinInfo { public int Size; public long Bytes, Items; }
+
+    [DllImport("shell32", CharSet = CharSet.Unicode)]
+    internal static extern int SHQueryRecycleBinW(string root, ref BinInfo info);
+
     [DllImport("shell32")]
     internal static extern IntPtr ILFindLastID(IntPtr pidl);
 
@@ -94,10 +131,11 @@ internal static class NativeMethods
     internal static extern IShellItem SHCreateItemFromParsingName(
         string path, IntPtr bindContext, [MarshalAs(UnmanagedType.LPStruct)] Guid iid);
 
-    private const uint BackupSemantics = 0x02000000; // needed to open directories
+    private const uint BackupSemantics = 0x02000000, OpenLinkItself = 0x00200000; // the first is needed to open directories
 
-    internal static SafeFileHandle OpenForIdentity(string path) => CreateFileW(Extended(path), 0,
-        FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics, IntPtr.Zero);
+    /// <summary>Opens for metadata only, which never downloads a cloud file.</summary>
+    internal static SafeFileHandle OpenForIdentity(string path, bool followLinks = true) => CreateFileW(Extended(path), 0,
+        FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics | (followLinks ? 0 : OpenLinkItself), IntPtr.Zero);
 
     /// <summary>Where a path really leads once junctions, links and subst drives are resolved; null if it can't be opened.</summary>
     internal static string? FinalPath(string path)
@@ -112,14 +150,26 @@ internal static class NativeMethods
         return final.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + final[8..] : final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final[4..] : final;
     }
 
-    /// <summary>True for junctions, symbolic links and mounted volumes, but not for cloud placeholders, which are real content.</summary>
-    internal static bool IsLink(string path)
+    /// <summary>Whether a path is a junction, symbolic link or mounted volume. Cloud placeholders are real content, not links.</summary>
+    internal static LinkState LinkStateOf(string path)
+    {
+        using var file = OpenForIdentity(path, followLinks: false);
+        if (!file.IsInvalid && GetFileInformationByHandleEx(file, 9, out TagInfo info, Marshal.SizeOf<TagInfo>())) return Classify(info.Attributes, info.Tag);
+        // Opening can be denied while the parent folder can still be listed.
+        var handle = FindFirstFileW(Extended(path), out var found);
+        if (handle == -1) return LinkState.Unknown;
+        FindClose(handle);
+        return Classify(found.Data.Attributes, found.Reserved0);
+    }
+
+    internal static LinkState Classify(uint attributes, uint tag)
     {
         const uint nameSurrogate = 0x20000000;
-        var handle = FindFirstFileW(Extended(path), out var found);
-        if (handle == -1) return false;
-        FindClose(handle);
-        return ((FileAttributes)found.Data.Attributes).HasFlag(FileAttributes.ReparsePoint) && (found.Reserved0 & nameSurrogate) != 0;
+        if (!((FileAttributes)attributes).HasFlag(FileAttributes.ReparsePoint)) return LinkState.NotLink;
+        if ((tag & nameSurrogate) != 0) return LinkState.Link;
+        // Real content stored in a special way: cloud files, OneDrive, compression, deduplication, projected and archived files.
+        var isContent = (tag & 0xFFFF0FFF) == 0x9000001A || tag is 0x80000021 or 0x80000017 or 0x80000013 or 0x9000001C or 0x8000001E or 0x80000018 or 0x90001018 or 0xC0000004 or 0x80000006 or 0x80000007 or 0x80000012;
+        return isContent ? LinkState.NotLink : LinkState.Unknown;
     }
 
     /// <summary>Adds the \\?\ prefix only where it is needed, so ordinary paths keep ordinary semantics.</summary>

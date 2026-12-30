@@ -39,22 +39,25 @@ public static class FileSystemProbe
         var attributes = (FileAttributes)data.Attributes;
         var ticks = ((long)data.LastWrite.dwHighDateTime << 32) | (uint)data.LastWrite.dwLowDateTime;
         DateTime? modified = ticks > 0 ? DateTime.FromFileTime(ticks) : null;
-        var detail = attributes.HasFlag(FileAttributes.ReparsePoint) && IsBrokenLink(path, attributes) ? "The link exists, but its target is missing." : null;
+        const FileAttributes recallOnOpen = (FileAttributes)0x40000, recallOnRead = (FileAttributes)0x400000;
+        var isOnlineOnly = !attributes.HasFlag(FileAttributes.Directory) && (attributes & (FileAttributes.Offline | recallOnOpen | recallOnRead)) != 0;
+        var detail = isOnlineOnly ? "Stored online. Windows downloads it when it is opened." : attributes.HasFlag(FileAttributes.ReparsePoint) ? LinkProblem(path, attributes) : null;
         return attributes.HasFlag(FileAttributes.Directory)
             ? new CheckResult(Availability.Folder, detail, null, modified)
-            : new CheckResult(Availability.Found, detail, ((long)data.SizeHigh << 32) | data.SizeLow, modified);
+            : new CheckResult(Availability.Found, detail, ((long)data.SizeHigh << 32) | data.SizeLow, modified, IsOnlineOnly: isOnlineOnly);
     }
 
-    private static bool IsBrokenLink(string path, FileAttributes attributes)
+    private static string? LinkProblem(string path, FileAttributes attributes)
     {
         try
         {
             FileSystemInfo info = attributes.HasFlag(FileAttributes.Directory) ? new DirectoryInfo(path) : new FileInfo(path);
             // Never follow a link onto the network from here: this may be the fast local lane.
             return info.LinkTarget is { } target && !target.StartsWith(@"\\", StringComparison.Ordinal) &&
-                info.ResolveLinkTarget(true) is not { Exists: true };
+                info.ResolveLinkTarget(true) is not { Exists: true } ? "The link exists, but its target is missing." : null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        catch (IOException e) when ((e.HResult & 0xFFFF) == 1921) { return "The link leads back to itself."; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "This is a link, but where it leads couldn’t be checked."; }
     }
 
     internal static CheckResult FromError(string path, int error)

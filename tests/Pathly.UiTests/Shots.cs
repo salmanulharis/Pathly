@@ -76,7 +76,7 @@ internal static class Shots
         var h = Open(theme);
         await Save(h, Name("01-empty"));
         h.Model.CheckAfterPaste = false;
-        h.Model.AddLines(lines);
+        _ = h.Model.AddLines(lines);
         await Save(h, Name("02-expanded-input"));
         h.Model.CheckAfterPaste = true;
         h.Model.Check.Execute(null);
@@ -122,18 +122,73 @@ internal static class Shots
             h.Model.CopyOrMoveTo(TransferKind.Copy, Directory.CreateDirectory(At("Delivery")).FullName);
             await h.OperationDone();
         }
+        await Harness.Idle();
         h.Get<ToggleButton>("NoticeDetails").IsChecked = true;
         await Save(h, Name("10-partial-failure"));
         h.Model.DismissNotice.Execute(null);
 
         (h.Window.Width, h.Window.Height) = (560, 420);
         await Save(h, Name("11-small-window"));
-        h.Model.Clear.Execute(null);
         (h.Window.Width, h.Window.Height) = (1080, 700);
+        h.Select(h.Model.Items[7], h.Model.Items[3]);
+        await Harness.Idle();
+        h.Model.RemoveSelected.Execute(null);
+        await Save(h, Name("16-undo-list-change"));
+        h.Model.UndoList.Execute(null);
+        await h.Checked();
+
+        // Destination, details, extraction, relative paths.
+        h.Select(h.Model.Items[0], h.Model.Items[1], h.Model.Items[4]);
+        await Harness.Idle();
+        h.Model.CopyTo.Execute(null);
+        await h.DialogOpen();
+        await Save(h, Name("17-destination"));
+        ((FolderDialog)h.Model.Dialog!).Path = At(@"Delivery\2027\Client review");
+        await Harness.Until(() => ((FolderDialog)h.Model.Dialog!).IsMissing, "the folder check");
+        ((FolderDialog)h.Model.Dialog!).CreateIt = true;
+        await Save(h, Name("18-destination-new-folder"));
+        h.Model.Dialog!.Dismiss();
+        await Harness.Idle();
+        foreach (var (index, what) in new[] { (0, "19-details-file"), (5, "20-details-link") })
+        {
+            h.Select(h.Model.Items[index]);
+            await Harness.Idle();
+            h.Model.ShowDetails.Execute(null);
+            await h.DialogOpen();
+            await Task.Delay(300);
+            await Save(h, Name(what));
+            h.Model.Dialog!.Dismiss();
+            await Harness.Idle();
+        }
+        _ = h.Model.ExtractAsync($"Hi, the upload failed again for \"{lines[0]}\" and {lines[1]}.\r\nLog: [11:42:07] ERROR cannot open {At(@"Projects\Atlas\Contract signed.pdf")}: not found (see https://example.com/help/errors, code 0x2)\r\nPlease check {lines[6]}, thanks!");
+        await h.DialogOpen();
+        await Harness.Until(() => ((ExtractDialog)h.Model.Dialog!).HasCandidates, "the extraction");
+        await Save(h, Name("21-extract-paths"));
+        h.Model.Dialog!.Dismiss();
+        h.Model.Clear.Execute(null);
+        await h.Model.AddLines([@"Atlas\Budget 2027.xlsx", @"Shared\setup-notes.md", @"Shared\missing.md", @"..\Backup\Photography\notes.txt", lines[0]]);
+        await h.Checked();
+        await Save(h, Name("22-relative-needs-base"));
+        h.Model.SetBase(At("Projects"));
+        await h.Checked();
+        h.Model.DismissNotice.Execute(null);
+        await Save(h, Name("23-relative-paths"));
+        h.Model.SetBase(null);
+        await h.Checked();
+        h.Model.Clear.Execute(null);
+        h.Model.DismissNotice.Execute(null);
+
+        File.WriteAllText(At("inventory.csv"), $"Source,Copy,Owner\n{lines[0]},D:\\Backup\\a.docx,Design\n{lines[1]},D:\\Backup\\b.xlsx,Finance\n");
+        h.Model.PickTextFile = () => At("inventory.csv");
+        h.Model.Import.Execute(null);
+        await h.DialogOpen();
+        await Save(h, Name("24-import-choose-column"));
+        h.Model.Dialog!.Dismiss();
+        await Harness.Idle();
 
         // Everything missing, then the search for it.
         foreach (var (file, size) in new[] { (@"Archive\2025\Atlas\Contract signed.pdf", 88_000), (@"Archive\2026\Final\Contract signed.pdf", 91_500), (@"Archive\2026\Brand\Old logo.svg", 7_300) }) Make(file, size);
-        h.Model.AddLines([At(@"Projects\Atlas\Contract signed.pdf"), At(@"Projects\Archive\Old logo.svg"), At(@"Projects\Archive\Meeting minutes.docx")]);
+        _ = h.Model.AddLines([At(@"Projects\Atlas\Contract signed.pdf"), At(@"Projects\Archive\Old logo.svg"), At(@"Projects\Archive\Meeting minutes.docx")]);
         await h.Checked();
         await Save(h, Name("12-everything-missing"));
         h.Model.PickFolders = _ => [@"C:\Windows\WinSxS"]; // big enough to photograph the search while it runs
@@ -157,7 +212,20 @@ internal static class Shots
         h.Model.Clear.Execute(null);
         await Harness.Idle();
 
-        h.Model.AddLines([server.Base + "/trickle.bin", lines[0]]);
+        for (var i = 0; i < 140; i++) Make($@"Many\Client {i:000}\brief.docx", 900 + i * 37);
+        await h.Model.AddLines([At(@"Projects\Atlas\brief.docx"), lines[0]]);
+        await h.Checked();
+        h.Model.PickFolders = _ => [At("Many")];
+        h.Model.LocateAllMissing.Execute(null);
+        await h.DialogOpen();
+        dialog = (LocateDialog)h.Model.Dialog!;
+        await Harness.Until(() => dialog.IsIdle && dialog.HasRows, "the many matches");
+        await Save(h, Name("25-more-matches-than-listed"));
+        dialog.Close.Execute(null);
+        h.Model.Clear.Execute(null);
+        await Harness.Idle();
+
+        _ = h.Model.AddLines([server.Base + "/trickle.bin", lines[0]]);
         await h.Checked();
         h.Select(h.Model.Items[0]);
         await Harness.Idle();
@@ -173,7 +241,7 @@ internal static class Shots
             // Windows' own "the scale changed" message, so this is the app's real behaviour on a display with that scale.
             foreach (var dpi in new[] { 120, 144, 168 })
             {
-                h.Model.AddLines(lines);
+                _ = h.Model.AddLines(lines);
                 await h.Checked();
                 h.Select([.. h.Model.Items.Take(7)]);
                 ChangeDpi(h.Handle, dpi, 1097 * dpi / 96, 617 * dpi / 96);

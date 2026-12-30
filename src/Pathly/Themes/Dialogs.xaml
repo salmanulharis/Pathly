@@ -69,21 +69,26 @@
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:LocateGroup}">
-        <DockPanel Margin="8,10,8,2">
-            <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="12" Foreground="{DynamicResource Secondary}" Text="{Binding CountText}"/>
-            <c:MiddleEllipsisText DockPanel.Dock="Left" MaxWidth="320" FontSize="14" FontWeight="SemiBold" Text="{Binding Name, Mode=OneTime}" ToolTip="{Binding Name, Mode=OneTime}"/>
-            <c:MiddleEllipsisText Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Original, Mode=OneTime}" ToolTip="{Binding Original, Mode=OneTime}"/>
+        <DockPanel Margin="8,12,8,4">
+            <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Top" FontSize="12" Foreground="{DynamicResource Secondary}" Text="{Binding CountText}"/>
+            <c:MiddleEllipsisText DockPanel.Dock="Top" FontSize="14" FontWeight="SemiBold" Text="{Binding Name, Mode=OneTime}" ToolTip="{Binding Name, Mode=OneTime}"/>
+            <DockPanel Margin="0,2,0,0">
+                <TextBlock Margin="0,0,5,0" FontSize="12" Foreground="{DynamicResource Secondary}" Text="Missing from"/>
+                <c:MiddleEllipsisText FontSize="12" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Original, Mode=OneTime}" ToolTip="{Binding Original, Mode=OneTime}"/>
+            </DockPanel>
         </DockPanel>
     </DataTemplate>
     <DataTemplate DataType="{x:Type vm:LocateCandidate}">
-        <Border x:Name="Row" Padding="8,0,4,0" CornerRadius="6" Background="Transparent" Height="38">
+        <Border x:Name="Row" Padding="8,0,4,0" CornerRadius="6" Background="Transparent" Height="48">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Copy this path as text" AutomationProperties.Name="Copy path" Command="{Binding DataContext.CopyPath, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Show in folder" AutomationProperties.Name="Show in folder" Command="{Binding DataContext.Reveal, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Open this file" AutomationProperties.Name="Open" Command="{Binding DataContext.Open, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
+                <Button DockPanel.Dock="Right" Padding="8,0" Content="Show in folder" Foreground="{DynamicResource AccentText}" Command="{Binding DataContext.Reveal, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
+                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,0" Content="Open" Foreground="{DynamicResource AccentText}" Command="{Binding DataContext.Open, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
                 <CheckBox DockPanel.Dock="Left" VerticalAlignment="Center" IsChecked="{Binding IsChosen}" ToolTip="Use this file for the missing entry" AutomationProperties.Name="{Binding Path, Mode=OneTime}"/>
-                <TextBlock DockPanel.Dock="Right" Margin="12,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Secondary}" Text="{Binding Info, Mode=OneTime}"/>
-                <c:MiddleEllipsisText Margin="10,0,0,0" VerticalAlignment="Center" TailShare="0.6" Text="{Binding Folder, Mode=OneTime}" ToolTip="{Binding Path, Mode=OneTime}"/>
+                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding Path, Mode=OneTime}">
+                    <c:MiddleEllipsisText TailShare="0.6" Text="{Binding Folder, Mode=OneTime}"/>
+                    <TextBlock Margin="0,1,0,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}"><Run Text="{Binding SizeText, Mode=OneTime}"/><Run Text="  ·  Modified "/><Run Text="{Binding ModifiedText, Mode=OneTime}"/></TextBlock>
+                </StackPanel>
             </DockPanel>
         </Border>
         <DataTemplate.Triggers>
@@ -114,9 +119,166 @@
             <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding Note}" Visibility="{Binding Note, Converter={StaticResource ShowWhen}}"/>
             <DockPanel Margin="0,16,0,0" LastChildFill="False">
                 <Button AutomationProperties.AutomationId="LocateAddFolder" Style="{StaticResource Outlined}" Content="Search another folder…" Command="{Binding AddFolder}" Visibility="{Binding IsIdle, Converter={StaticResource ShowWhen}}"/>
+                <Button AutomationProperties.AutomationId="LocateMore" Margin="8,0,0,0" Content="Load more" ToolTip="Search again and list more matches for each name" Command="{Binding LoadMore}" Foreground="{DynamicResource AccentText}" Visibility="{Binding CanLoadMore, Converter={StaticResource ShowWhen}}"/>
                 <Button AutomationProperties.AutomationId="LocateStop" Style="{StaticResource Outlined}" Content="Stop searching" Command="{Binding Stop}" Visibility="{Binding IsSearching, Converter={StaticResource ShowWhen}}"/>
                 <Button AutomationProperties.AutomationId="LocateApply" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Primary}" Content="{Binding ApplyText}" Command="{Binding Apply}"/>
                 <Button AutomationProperties.AutomationId="LocateClose" DockPanel.Dock="Right" Style="{StaticResource Outlined}" Content="Close" Command="{Binding Close}" c:Ui.FocusOnLoad="True"/>
+            </DockPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <Style x:Key="DialogField" TargetType="Border">
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Background" Value="{DynamicResource Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+        <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentText}"/></Trigger></Style.Triggers>
+    </Style>
+
+    <DataTemplate DataType="{x:Type vm:FolderDialog}">
+        <StackPanel>
+            <TextBlock Style="{StaticResource DialogTitle}" Text="{Binding Title}"/>
+            <TextBlock Style="{StaticResource DialogText}" Text="{Binding Note}"/>
+            <DockPanel Margin="0,14,0,0">
+                <Button AutomationProperties.AutomationId="FolderBrowse" DockPanel.Dock="Right" Margin="8,0,0,0" Height="34" Style="{StaticResource Outlined}" Content="Browse…" Command="{Binding Browse}"/>
+                <Border Style="{StaticResource DialogField}" Height="34">
+                    <TextBox AutomationProperties.AutomationId="FolderPath" Padding="8,0" VerticalContentAlignment="Center" FontSize="14" MaxLength="32767" AutomationProperties.Name="Folder path" Text="{Binding Path, UpdateSourceTrigger=PropertyChanged}" c:Ui.FocusOnLoad="True"/>
+                </Border>
+            </DockPanel>
+            <TextBlock AutomationProperties.AutomationId="FolderMessage" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Text="{Binding Message}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Message, Converter={StaticResource ShowWhen}}"/>
+            <CheckBox AutomationProperties.AutomationId="FolderCreate" Margin="0,8,0,0" HorizontalAlignment="Left" Content="Create this folder" IsChecked="{Binding CreateIt}" Visibility="{Binding IsMissing, Converter={StaticResource ShowWhen}}"/>
+            <StackPanel Margin="0,14,0,0" Visibility="{Binding HasRecent, Converter={StaticResource ShowWhen}}">
+                <TextBlock FontSize="12" Foreground="{DynamicResource Secondary}" Text="Recent"/>
+                <ScrollViewer Margin="-8,4,-8,0" MaxHeight="{DynamicResource SmallListHeight}" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding Recent}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Height="30" Padding="8,0" ToolTip="{Binding}" AutomationProperties.Name="{Binding}" Command="{Binding DataContext.Use, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Body" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent">
+                                                <DockPanel>
+                                                    <TextBlock Style="{StaticResource Glyph}" Margin="0,0,9,0" Foreground="{DynamicResource Secondary}" Text="&#xE8B7;"/>
+                                                    <c:MiddleEllipsisText VerticalAlignment="Center" TailShare="0.6" Text="{Binding Mode=OneTime}"/>
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="{DynamicResource Hover}"/></Trigger></ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+            <DockPanel Margin="0,20,0,0" LastChildFill="False">
+                <Button AutomationProperties.AutomationId="FolderConfirm" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Primary}" Content="{Binding ConfirmText}" Command="{Binding Confirm}" IsDefault="True"/>
+                <Button AutomationProperties.AutomationId="FolderCancel" DockPanel.Dock="Right" Style="{StaticResource Outlined}" Content="Cancel" Command="{Binding Cancel}"/>
+            </DockPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:ExtractCandidate}">
+        <DockPanel Height="34" Margin="8,0,4,0">
+            <CheckBox DockPanel.Dock="Left" VerticalAlignment="Center" IsChecked="{Binding IsChosen}" AutomationProperties.Name="{Binding Text}"/>
+            <TextBlock DockPanel.Dock="Right" Width="92" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Text="{Binding KindText}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+                        <Style.Triggers><DataTrigger Binding="{Binding IsUsable}" Value="False"><Setter Property="Foreground" Value="{DynamicResource Error}"/></DataTrigger></Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <Border Margin="10,3,0,3" CornerRadius="5" BorderThickness="1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+                        <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentText}"/></Trigger></Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBox Padding="6,0" VerticalContentAlignment="Center" AutomationProperties.Name="Path to add" ToolTip="{Binding Text}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"/>
+            </Border>
+        </DockPanel>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ExtractDialog}">
+        <StackPanel>
+            <TextBlock Style="{StaticResource DialogTitle}" Text="Extract paths from text"/>
+            <TextBlock Style="{StaticResource DialogText}" Text="Paste a message, log or report. Nothing is opened or checked until you add the paths."/>
+            <Border Margin="0,12,0,0" Height="{DynamicResource ExtractTextHeight}" Style="{StaticResource DialogField}" Visibility="{Binding IsSmall, Converter={StaticResource ShowWhen}}">
+                <TextBox AutomationProperties.AutomationId="ExtractText" Padding="8,6,2,4" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="0" AutomationProperties.Name="Text to search for paths" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" c:Ui.FocusOnLoad="True"/>
+            </Border>
+            <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="{Binding LargeText, Mode=OneTime}" Visibility="{Binding IsLarge, Converter={StaticResource ShowWhen}}"/>
+            <DockPanel Margin="0,8,0,0">
+                <Button DockPanel.Dock="Right" Height="26" Padding="8,0" Margin="8,0,-4,0" Content="Tick all or none" Foreground="{DynamicResource AccentText}" Command="{Binding ToggleAll}" Visibility="{Binding HasCandidates, Converter={StaticResource ShowWhen}}"/>
+                <TextBlock AutomationProperties.AutomationId="ExtractStatus" MinHeight="17" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding Status, Mode=OneWay}" ToolTip="{Binding Status, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+            <ListBox Height="{DynamicResource ExtractListHeight}" ItemsSource="{Binding Candidates}" Margin="-8,4,-8,0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" Focusable="False" AutomationProperties.Name="Paths found"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+            <DockPanel Margin="0,16,0,0" LastChildFill="False">
+                <Button AutomationProperties.AutomationId="ExtractApply" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Primary}" Content="{Binding ApplyText}" Command="{Binding Apply}"/>
+                <Button AutomationProperties.AutomationId="ExtractClose" DockPanel.Dock="Right" Style="{StaticResource Outlined}" Content="Cancel" Command="{Binding Close}"/>
+            </DockPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:ColumnDialog}">
+        <StackPanel>
+            <TextBlock Style="{StaticResource DialogTitle}" Text="Which column has the paths?"/>
+            <TextBlock Style="{StaticResource DialogText}" Text="The other columns are ignored."/>
+            <ScrollViewer Margin="-8,10,-8,0" MaxHeight="{DynamicResource DialogListHeight}" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Height="46" Padding="8,0" Command="{Binding Choose}" AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Sample}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Body" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent">
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="{Binding Name}"/>
+                                                <c:MiddleEllipsisText FontSize="12" Foreground="{DynamicResource Secondary}" Text="{Binding Sample, Mode=OneTime}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="{DynamicResource Hover}"/></Trigger></ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <Button AutomationProperties.AutomationId="ColumnCancel" Margin="0,16,0,0" HorizontalAlignment="Right" Style="{StaticResource Outlined}" Content="Cancel" Command="{Binding Cancel}" c:Ui.FocusOnLoad="True"/>
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:DetailsDialog}">
+        <StackPanel>
+            <TextBlock Style="{StaticResource DialogTitle}" MaxHeight="70" TextTrimming="CharacterEllipsis" Text="{Binding Title, Mode=OneWay}" ToolTip="{Binding Title, Mode=OneWay}"/>
+            <ScrollViewer Margin="0,12,0,0" MaxHeight="{DynamicResource DetailsHeight}" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,3">
+                                <TextBlock Width="96" Foreground="{DynamicResource Secondary}" Text="{Binding Label}"/>
+                                <TextBox IsReadOnly="True" IsTabStop="False" Margin="-2,0,0,0" TextWrapping="Wrap" AutomationProperties.Name="{Binding Label}" Text="{Binding Value, Mode=OneTime}"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <Button AutomationProperties.AutomationId="DetailsPrivate" Height="26" Padding="6,0" Margin="90,2,0,0" HorizontalAlignment="Left" Content="Show the full address" Foreground="{DynamicResource AccentText}" Command="{Binding ShowPrivate}" Visibility="{Binding CanShowPrivate, Converter={StaticResource ShowWhen}}"/>
+            <TextBlock Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding Note}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Note, Converter={StaticResource ShowWhen}}"/>
+            <DockPanel Margin="0,16,0,0" LastChildFill="False">
+                <Button AutomationProperties.AutomationId="DetailsCopy" Style="{StaticResource Outlined}" Content="{Binding CopyText}" Command="{Binding CopyPath}"/>
+                <Button AutomationProperties.AutomationId="DetailsReveal" Margin="8,0,0,0" Style="{StaticResource Outlined}" Content="Show in folder" Command="{Binding Reveal}" Visibility="{Binding IsFile, Converter={StaticResource ShowWhen}}"/>
+                <Button AutomationProperties.AutomationId="DetailsRecheck" Margin="8,0,0,0" Style="{StaticResource Outlined}" Content="Recheck" Command="{Binding Recheck}"/>
+                <Button AutomationProperties.AutomationId="DetailsClose" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Close" Command="{Binding Close}" c:Ui.FocusOnLoad="True"/>
             </DockPanel>
         </StackPanel>
     </DataTemplate>

@@ -9,6 +9,12 @@ public enum EntryKind { Invalid, LocalPath, NetworkPath, Url }
 /// <param name="Problem">Why the entry is invalid; null when it is valid.</param>
 public sealed record PathEntry(string Original, EntryKind Kind, string Value, string Key, Uri? Url = null, string? Problem = null)
 {
+    /// <summary>Entered as a relative path and resolved against the base folder the user chose.</summary>
+    public bool IsRelative { get; init; }
+    /// <summary>A relative path that climbs out of the base folder with "..".</summary>
+    public bool IsOutsideBase { get; init; }
+    /// <summary>Would be a relative path if there were a base folder.</summary>
+    public bool NeedsBase { get; init; }
     public bool IsFileSystem => Kind is EntryKind.LocalPath or EntryKind.NetworkPath;
 }
 

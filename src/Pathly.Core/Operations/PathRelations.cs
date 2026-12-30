@@ -34,24 +34,20 @@ public static class PathRelations
     public static bool AreSameItem(string a, string b)
     {
         if (AreEqual(a, b)) return true;
-        return Identity(a) is { } x && Identity(b) is { } y && x == y;
+        return FileStamp.IdOf(a) is { } x && FileStamp.IdOf(b) is { } y && x == y;
     }
 
     public static bool IsSameOrInside(string path, string folder)
     {
         if (AreEqual(path, folder) || IsInside(path, folder)) return true;
-        if (Identity(folder) is not { } target) return false;
+        if (FileStamp.IdOf(folder) is not { } target) return false;
         for (var p = path; p is not null; p = Path.GetDirectoryName(p))
-            if (Identity(p) == target) return true;
+            if (FileStamp.IdOf(p) == target) return true;
         return false;
     }
 
-    private static (uint, uint, uint)? Identity(string path)
-    {
-        using var handle = NativeMethods.OpenForIdentity(path);
-        return !handle.IsInvalid && NativeMethods.GetFileInformationByHandle(handle, out var info)
-            ? (info.VolumeSerial, info.IndexHigh, info.IndexLow) : null;
-    }
+    /// <returns>False also when it can't be established.</returns>
+    public static bool AreOnSameVolume(string a, string b) => FileStamp.IdOf(a)?.Volume is { } x && FileStamp.IdOf(b)?.Volume == x;
 
     private static string Trim(string path) => Path.TrimEndingDirectorySeparator(path);
 }

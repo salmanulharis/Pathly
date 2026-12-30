@@ -178,7 +178,7 @@ internal static class Run
 
     public static async Task<CheckResult[]> Check(IEnumerable<string> lines, CheckerOptions? options = null, CancellationToken ct = default)
     {
-        var entries = lines.Select(InputParser.ParseEntry).ToList();
+        var entries = lines.Select(l => InputParser.ParseEntry(l)).ToList();
         var results = new CheckResult[entries.Count];
         await new AvailabilityChecker(Http, options).CheckAsync(entries, (i, r) => results[i] = r, ct);
         return results;

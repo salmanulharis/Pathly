@@ -16,8 +16,8 @@ using Pathly.ViewModels;
 
 namespace Pathly.UiTests;
 
-/// <summary>End-to-end checks. Every one starts from a fresh window and a fresh disposable folder.</summary>
-internal static class Flow
+/// <summary>End-to-end checks; more are in Tools.cs. Every one starts from a fresh window and a fresh disposable folder.</summary>
+internal static partial class Flow
 {
     private const ModifierKeys Ctrl = ModifierKeys.Control, Shift = ModifierKeys.Shift;
 
@@ -53,11 +53,13 @@ internal static class Flow
 
     private static async Task Load(Harness h, params string[] lines)
     {
-        h.Model.AddLines(lines);
+        await h.Model.AddLines(lines);
         await h.Checked();
     }
 
-    private static string[] ClipboardFiles() => ClipboardService.GetFiles()?.Paths.ToArray() ?? [];
+    private static string[] ClipboardFiles() => Clipboard.GetFileDropList().Cast<string>().ToArray();
+    // Read through another implementation than the one under test.
+    private static bool ClipboardIsCut() => Clipboard.GetData("Preferred DropEffect") is MemoryStream s && s.ReadByte() == 2;
 
     // ---------- Input ----------
 
@@ -151,7 +153,7 @@ internal static class Flow
         var files = Enumerable.Range(0, 60).Select(i => t.File($"{i:00}.txt")).ToArray();
         foreach (var batch in files.Chunk(3))
         {
-            h.Model.AddLines(batch);
+            _ = h.Model.AddLines(batch);
             if (batch[0].EndsWith("30.txt")) { h.Model.StopChecking(); h.Model.RecheckAll.Execute(null); }
         }
         await h.Checked();
@@ -160,7 +162,7 @@ internal static class Flow
         await h.Checked();
         Assert.All(h.Model.Items, i => Assert.Equal(Availability.Found, i.Status));
 
-        h.Model.AddLines([t.File("late.txt")]);
+        _ = h.Model.AddLines([t.File("late.txt")]);
         h.Model.Clear.Execute(null);
         await Task.Delay(150);
         Assert.True(h.Model.Items.Count == 0 && h.Model.InputText.Length == 0 && !h.Model.IsChecking);
@@ -169,7 +171,7 @@ internal static class Flow
         // Removing while a submission is being read must not bring the removed entries back.
         await Load(h, files[..6]);
         h.Select(h.Item("00.txt"));
-        h.Model.AddLines([files[10]]);
+        _ = h.Model.AddLines([files[10]]);
         h.Model.RemoveSelected.Execute(null);
         await h.Checked();
         Assert.Equal(files[1..6].Append(files[10]), h.Model.Items.Select(i => i.FullText));
@@ -277,9 +279,9 @@ internal static class Flow
         Assert.True(h.Get<ActionButton>("LocateButton").IsVisible && h.Get<ActionButton>("RemoveButton").IsVisible && !h.Get<ActionButton>("DeleteButton").IsVisible);
 
         h.Select(h.Item("ok.txt"));
-        h.Model.PickFolder = _ => t.Folder("dest");
         await Harness.Idle();
         await h.Click("DownloadButton");
+        await h.GoTo(t.Folder("dest"));
         await h.OperationDone();
         Assert.Equal("hello pathly", File.ReadAllText(t.At("dest", "ok.txt")));
         Assert.Equal([t.At("dest", "ok.txt")], h.Model.Selection.Select(i => i.FullText));
@@ -294,14 +296,14 @@ internal static class Flow
         h.Select(h.Item("a.txt"), h.Item("dir"));
         await h.Press(Key.X, Ctrl);
         Assert.Equal(["a.txt", "c.txt", "dir"], h.Model.Items.Where(i => i.IsCut).Select(i => i.Name));
-        Assert.True(ClipboardService.GetFiles()!.IsCut);
+        Assert.True(ClipboardIsCut());
         Clipboard.SetText("something else");
         await Harness.Until(() => !h.Model.Items.Any(i => i.IsCut), "the marks to clear");
         Assert.Equal("something else", Clipboard.GetText());
         await h.Checked();
         h.Select(h.Item("b.txt"));
         await h.Press(Key.C, Ctrl);
-        Assert.False(ClipboardService.GetFiles()!.IsCut || h.Item("b.txt").IsCut);
+        Assert.False(ClipboardIsCut() || h.Item("b.txt").IsCut);
         await h.Press(Key.C, Ctrl | Shift);
         Assert.Equal(t.At("b.txt"), Clipboard.GetText());
     }
@@ -312,16 +314,16 @@ internal static class Flow
         t.File(@"dest\skipped.txt", "already here");
         h.Get<ResultsList>("Results").SelectAll();
         await h.Press(Key.X, Ctrl);
-        h.Model.PickFolder = _ => t.At("dest");
         using (new FileStream(t.At("locked.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             h.Model.PasteFiles.Execute(null);
+            await h.GoTo(t.At("dest"));
             await h.DialogOpen();
             await h.Click("ConflictSkip");
             await h.OperationDone();
         }
         Assert.Equal([t.At("locked.txt"), t.At("skipped.txt")], ClipboardFiles());
-        Assert.True(ClipboardService.GetFiles()!.IsCut);
+        Assert.True(ClipboardIsCut());
         Assert.Equal(["locked.txt", "skipped.txt"], h.Model.Items.Where(i => i.IsCut).Select(i => i.Name));
         Assert.Equal(NoticeKind.Partial, h.Model.Notification!.Kind);
         Assert.Contains(h.Model.Notification.Details, d => d.Contains("paste again"));
@@ -331,6 +333,7 @@ internal static class Flow
         Assert.Contains(t.At("dest", "a.txt"), h.Model.InputText);
 
         h.Model.PasteFiles.Execute(null);
+        await h.GoTo(t.At("dest"));
         await h.DialogOpen();
         await h.Click("ConflictKeepBoth");
         await h.OperationDone();
@@ -346,8 +349,8 @@ internal static class Flow
         t.File(@"dest\a.txt");
         h.Get<ResultsList>("Results").SelectAll();
         await h.Press(Key.X, Ctrl);
-        h.Model.PickFolder = _ => t.At("dest");
         h.Model.PasteFiles.Execute(null);
+        await h.GoTo(t.At("dest"));
         await h.DialogOpen();
         Clipboard.SetText("copied meanwhile");
         await h.Click("ConflictKeepBoth");
@@ -363,8 +366,8 @@ internal static class Flow
         t.File(@"dest\a.txt");
         h.Get<ResultsList>("Results").SelectAll();
         await h.Press(Key.X, Ctrl);
-        h.Model.PickFolder = _ => t.At("dest");
         h.Model.PasteFiles.Execute(null);
+        await h.GoTo(t.At("dest"));
         await h.DialogOpen();
         await h.Press(Key.Escape);
         await h.OperationDone();
@@ -385,7 +388,7 @@ internal static class Flow
         await Harness.Until(() => h.Item("a.txt").Status == Availability.Missing, "the list to notice");
 
         ShellVerb(t.At("dest", "a.txt"), "cut");
-        Assert.True(ClipboardService.GetFiles()!.IsCut);
+        Assert.True(ClipboardIsCut());
         await Load(h, t.Folder("back"));
         h.Select(h.Item("back"));
         await Harness.Idle();
@@ -413,9 +416,9 @@ internal static class Flow
         t.File(@"src\box\same.txt", "new"); t.File(@"src\box\extra.txt"); t.File(@"dest\box\same.txt", "old"); t.File(@"dest\box\mine.txt", "mine");
         await Load(h, t.At("src", "box"), t.At("src", "box", "same.txt"), t.At("src", "box", "extra.txt"));
         h.Select(h.Item("box"));
-        h.Model.PickFolder = _ => t.At("dest");
         await Harness.Idle();
         await h.Click("MoveToButton");
+        await h.GoTo(t.At("dest"));
         await h.DialogOpen();
         Assert.Equal("Merge folders", ((Button)h.ById("ConflictReplace")).Content);
         Assert.True(h.ById("ConflictKeepBoth").IsKeyboardFocused, "Keep both should be the default.");
@@ -650,6 +653,35 @@ internal static class Flow
         await Harness.Until(() => locate.IsIdle && locate.HasRows, "the search");
         locate.CopyPath.Execute(locate.Rows.OfType<LocateCandidate>().First());
         await Check("Locate");
+        h.Model.Dialog!.Dismiss();
+        await Harness.Idle();
+
+        for (var i = 0; i < 8; i++) h.Model.RememberDestination(t.At($"recent {i} with a rather long name so that it has to be shortened"));
+        h.Model.CopyOrMoveTo(TransferKind.Copy, null);
+        await h.DialogOpen();
+        ((TextBox)h.ById("FolderPath")).Text = t.At("not there yet");
+        await Harness.Until(() => ((FolderDialog)h.Model.Dialog!).IsMissing, "the folder check");
+        await Check("Destination");
+        h.Model.Dialog!.Dismiss();
+        await Harness.Idle();
+        Clipboard.SetText(string.Join("\r\n", Enumerable.Range(0, 30).Select(i => $"see \"C:\\data\\file {i}.txt\"")));
+        h.Model.ExtractPaths.Execute(null);
+        await h.DialogOpen();
+        await Harness.Until(() => ((ExtractDialog)h.Model.Dialog!).HasCandidates, "the extraction");
+        await Check("Extract");
+        h.Model.Dialog!.Dismiss();
+        await Harness.Idle();
+        h.Select(h.Item(name));
+        await Harness.Idle();
+        h.Model.ShowDetails.Execute(null);
+        await h.DialogOpen();
+        await Harness.Until(() => ((DetailsDialog)h.Model.Dialog!).Rows.Any(r => r.Label == "Created"), "the details");
+        await Check("Details");
+        h.Model.Dialog!.Dismiss();
+        await Harness.Idle();
+        h.Model.PickTextFile = () => t.File("many.csv", string.Join(',', Enumerable.Range(0, 20).Select(i => "Col" + i)) + "\n" + string.Join(',', Enumerable.Range(0, 20)));
+        h.Model.Import.Execute(null);
+        await Check("Columns");
     }
 
     private static async Task Columns_keep_the_width_the_user_chose(Harness h, TempFolder t)

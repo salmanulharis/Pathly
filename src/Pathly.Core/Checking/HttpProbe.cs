@@ -21,7 +21,7 @@ public static class PathlyHttp
             MaxConnectionsPerServer = 8,
             MaxResponseDrainSize = 16 * 1024, // closing the connection is cheaper than draining a body nobody wants
         }) { Timeout = Timeout.InfiniteTimeSpan };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Pathly", "0.1"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Pathly", "0.3"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
         return client;
     }
@@ -99,6 +99,7 @@ public sealed class HttpProbe(HttpClient client)
         {
             Size = size,
             Modified = headers.LastModified?.LocalDateTime,
+            ContentType = headers.ContentType?.MediaType,
             RemoteName = NameFor(requested, final, headers.ContentDisposition),
             Detail = string.Equals(final.Host, requested.Host, StringComparison.OrdinalIgnoreCase) ? null : $"Redirects to {final.Host}.",
         };

@@ -36,6 +36,8 @@ public sealed partial class MainViewModel : Observable
     private CancellationTokenSource _checkCancellation = new();
     private string _inputText = "", _searchText = "", _inputHint = "";
     private int _pending, _checkTotal, _duplicates, _submission;
+    private string _appliedInput = ""; // the text the list was made from
+    private bool _baseChanged;
     private bool _isSubmitting, _recheckOnSubmit, _isInputOpen, _isCompact, _editorIsStale;
     private ResultFilter _filter;
 
@@ -60,6 +62,7 @@ public sealed partial class MainViewModel : Observable
         ClearFilters = new(() => { SearchText = ""; _searchDelay.Stop(); if (_filter == ResultFilter.All) RefreshView(); else SetFilter(ResultFilter.All); });
         CreateListCommands();
         CreateOperationCommands();
+        CreateToolCommands();
         InitialisePreferences();
         UpdateHint();
     }
@@ -127,6 +130,7 @@ public sealed partial class MainViewModel : Observable
         Raise(nameof(IsEmpty));
         Raise(nameof(IsEditorVisible));
         Raise(nameof(IsInputCollapsed));
+        Raise(nameof(HasCollapsedBase));
         Raise(nameof(EditorText));
         UpdateHint();
     }
@@ -150,15 +154,18 @@ public sealed partial class MainViewModel : Observable
     // ---------- Input ----------
 
     /// <summary>Adds the clipboard's paths, or the paths of files copied in Explorer, to the list. Never moves or copies files.</summary>
-    private void PasteFromClipboard()
+    private async void PasteFromClipboard()
     {
-        if (ClipboardService.GetFiles() is { } files) AddLines(files.Paths);
-        else if (ClipboardService.GetText() is { } text && !string.IsNullOrWhiteSpace(text)) AddLines([text.Trim('\r', '\n')]);
+        var content = await ClipboardService.ReadAsync();
+        if (content is null) ClipboardBusy();
+        else if (content.Files is { } files) _ = AddLines(files.Paths);
+        else if (!string.IsNullOrWhiteSpace(content.Text)) _ = AddLines([content.Text.Trim('\r', '\n')]);
         else Notify(NoticeKind.Info, "The clipboard has no paths to paste.");
     }
 
     /// <summary>Appends lines to the input and, if the user wants that, checks what is new.</summary>
-    public void AddLines(IEnumerable<string> lines, bool alwaysCheck = false)
+    /// <returns>Completes when the list shows them; checking continues.</returns>
+    public Task AddLines(IEnumerable<string> lines, bool alwaysCheck = false)
     {
         var added = string.Join(Environment.NewLine, lines);
         var current = InputText.AsSpan().TrimEnd();
@@ -167,12 +174,13 @@ public sealed partial class MainViewModel : Observable
         {
             // Skip the text box: it would lay out every line only to be collapsed a moment later.
             SetInputQuietly(text);
-            _ = SubmitAsync(recheck: false);
+            return SubmitAsync(recheck: false);
         }
         else
         {
             InputText = text;
             IsInputOpen = true;
+            return Task.CompletedTask;
         }
     }
 
@@ -198,7 +206,8 @@ public sealed partial class MainViewModel : Observable
         var text = InputText;
         _isSubmitting = true;
         RaiseChecking();
-        var parsed = await Task.Run(() => InputParser.Parse(text));
+        var baseFolder = BaseFolder;
+        var parsed = await Task.Run(() => InputParser.Parse(text, baseFolder));
         if (submission != _submission) return;
         _isSubmitting = false;
         recheck = _recheckOnSubmit;
@@ -207,8 +216,16 @@ public sealed partial class MainViewModel : Observable
         var existing = new Dictionary<string, ResultItem>(Items.Count, StringComparer.Ordinal);
         foreach (var item in Items) existing[item.Entry.Key] = item;
         var next = new List<ResultItem>(parsed.Entries.Count);
-        foreach (var entry in parsed.Entries) next.Add(existing.GetValueOrDefault(entry.Key) ?? new ResultItem(entry));
+        int kept = 0, needBase = 0;
+        foreach (var entry in parsed.Entries)
+        {
+            if (existing.GetValueOrDefault(entry.Key) is { } row) { row.Adopt(entry); kept++; }
+            else { row = new ResultItem(entry); if (entry.NeedsBase) needBase++; }
+            next.Add(row);
+        }
         var changed = !next.SequenceEqual(Items);
+        var removed = Items.Count - kept;
+        var canUndo = removed > 0 && !_baseChanged && RememberList("Edit list", _appliedInput);
         if (changed)
         {
             ResetFilters();
@@ -220,6 +237,10 @@ public sealed partial class MainViewModel : Observable
         Raise(nameof(IsInputOpen));
         RaiseInputState();
         if (_cut.Count > 0) MarkCutItems();
+        if (needBase > 0) Notify(NoticeKind.Info, $"{Count(needBase, "relative path needs", "relative paths need")} a base folder.", null, "Choose base folder…", () => _ = ChooseBaseAsync());
+        else if (removed > 0 && !_baseChanged) NotifyUndoable($"{Count(removed, "entry", "entries")} left the list with your edit.", canUndo);
+        _baseChanged = false;
+        _appliedInput = text;
         StartCheck(recheck ? next : next.Where(i => i.Status == Availability.NotChecked));
     }
 
@@ -236,13 +257,16 @@ public sealed partial class MainViewModel : Observable
 
     private void ClearAll()
     {
+        var count = Items.Count;
+        var canUndo = RememberList("Clear", InputText);
         CancelSubmission();
         StopChecking();
         ResetFilters();
         Items.ReplaceAll([]);
         InputText = "";
+        _appliedInput = "";
         _isInputOpen = false;
-        Notification = null;
+        if (count > 0) NotifyUndoable($"Cleared {Count(count, "entry", "entries")}. Files weren’t touched.", canUndo); else Notification = null;
         RaiseInputState();
         UpdateSummary();
     }
@@ -257,7 +281,8 @@ public sealed partial class MainViewModel : Observable
     /// <summary>Keeps the input in step after results were removed or moved.</summary>
     private void RewriteInput(Func<PathEntry, string?> map)
     {
-        InputText = InputParser.Rewrite(InputText, map);
+        InputText = InputParser.Rewrite(InputText, map, BaseFolder);
+        _appliedInput = InputText;
         if (_isSubmitting) _ = SubmitAsync(recheck: false); // the running one was reading the old text
     }
 
@@ -265,13 +290,14 @@ public sealed partial class MainViewModel : Observable
     {
         var gone = items.ToHashSet();
         if (gone.Count == 0) return;
+        var canUndo = RememberList("Remove from list", InputText);
         var keys = gone.Select(i => i.Entry.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var item in gone.Where(i => i.Status == Availability.Checking)) { item.CancelCheck(); _pending--; }
         Items.ReplaceAll(Items.Where(i => !gone.Contains(i)).ToList());
         RewriteInput(e => keys.Contains(e.Key) ? null : e.Original);
         RaiseInputState();
         UpdateSummary();
-        Notify(NoticeKind.Info, $"Removed {Count(gone.Count, "entry", "entries")} from the list. Files weren’t touched.");
+        NotifyUndoable($"Removed {Count(gone.Count, "entry", "entries")} from the list. Files weren’t touched.", canUndo);
     }
 
     // ---------- Checking ----------
@@ -325,7 +351,7 @@ public sealed partial class MainViewModel : Observable
 
     private void SuggestLocating()
     {
-        if (Notification is not null || Operation is not null || Items.Count < 2 || !Items.All(i => i.IsMissingFile)) return;
+        if (Notification is { ActionText: not null } or { Kind: NoticeKind.Error or NoticeKind.Partial } || Operation is not null || Items.Count < 2 || !Items.All(i => i.IsMissingFile)) return;
         Notify(NoticeKind.Info, $"None of these {Items.Count:N0} files were found. They may have been moved.", null, "Locate files…",
             () => _ = LocateAsync(Items.Where(i => i.IsMissingFile).ToList()));
     }

@@ -66,7 +66,11 @@ internal sealed class Harness
 
     public Task Checked() => Until(() => !Model.IsChecking, "checking to finish");
     public Task OperationDone() => Until(() => Model.Operation is null && !Model.IsChecking, "the operation to finish", 30);
-    public Task DialogOpen() => Until(() => Model.Dialog is not null, "a dialog");
+    public async Task DialogOpen()
+    {
+        try { await Until(() => Model.Dialog is not null, "a dialog"); }
+        catch (TimeoutException e) { throw new TimeoutException($"{e.Message}. Operation: {Model.Operation?.Text}; notice: {Model.Notification?.Text} {string.Join(" | ", Model.Notification?.Details ?? [])}; selected: {string.Join(", ", Model.Selection.Select(i => i.Name + " " + i.StatusText))}"); }
+    }
 
     // ---------- Keyboard ----------
 
@@ -76,13 +80,16 @@ internal sealed class Harness
         var state = new byte[256];
         if (modifiers.HasFlag(ModifierKeys.Control)) state[0x11] = state[0xA2] = 0x80;
         if (modifiers.HasFlag(ModifierKeys.Shift)) state[0x10] = state[0xA0] = 0x80;
+        if (modifiers.HasFlag(ModifierKeys.Alt)) state[0x12] = state[0xA4] = 0x80;
+        // With Alt held, Windows sends the "system key" messages.
+        var (press, release, alt) = modifiers.HasFlag(ModifierKeys.Alt) ? (0x104, 0x105, 1 << 29) : (down, up, 0);
         var code = KeyInterop.VirtualKeyFromKey(key);
         // The arrow, Delete and similar keys carry the "extended" flag; without it WPF sees the numeric keypad.
         var extended = key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Delete or Key.Home or Key.End ? 1 << 24 : 0;
         SetKeyboardState(state);
-        PostMessageW(Handle, down, code, 1 | extended);
+        PostMessageW(Handle, press, code, 1 | extended | alt);
         await Idle();
-        PostMessageW(Handle, up, code, unchecked((int)0xC0000001) | extended);
+        PostMessageW(Handle, release, code, unchecked((int)0xC0000001) | extended | alt);
         await Idle();
         SetKeyboardState(new byte[256]);
         await Idle();
@@ -131,11 +138,22 @@ internal sealed class Harness
         EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent, new RoutedEventHandler(Opened));
         await Click(button);
         await Until(() => menu is not null, "the menu of " + button);
-        var item = menu!.Items.OfType<MenuItem>().First(i => (i.Header as string ?? (i.Header as TextBlock)?.Text)!.StartsWith(header, StringComparison.Ordinal));
+        static IEnumerable<MenuItem> All(ItemsControl parent) => parent.Items.OfType<MenuItem>().SelectMany(i => All(i).Prepend(i));
+        var item = All(menu!).First(i => !i.HasItems && ((string)i.Header).StartsWith(header, StringComparison.Ordinal));
         if (!item.IsEnabled) throw new InvalidOperationException(header + " is disabled");
         ((IInvokeProvider)new MenuItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
-        menu.IsOpen = false;
+        menu!.IsOpen = false;
         await Idle();
+    }
+
+    /// <summary>Types a folder into the destination dialog and confirms it.</summary>
+    public async Task GoTo(string folder)
+    {
+        await Until(() => Model.Dialog is FolderDialog, "the destination dialog");
+        ((TextBox)ById("FolderPath")).Text = folder;
+        await Until(() => Model.Dialog is not FolderDialog { Confirm: var c } || c.CanExecute(null), "the confirm button");
+        await Click("FolderConfirm");
+        await Until(() => Model.Dialog is not FolderDialog, "the folder to be accepted");
     }
 
     public void Select(params ResultItem[] items) => Get<Controls.ResultsList>("Results").Select(items);

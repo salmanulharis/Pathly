@@ -2,9 +2,9 @@
     <SolidColorBrush x:Key="Background" Color="#F8FAFC"/>
     <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="Raised" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="Line" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="Line" Color="#D7DEE8"/>
     <SolidColorBrush x:Key="Text" Color="#0F172A"/>
-    <SolidColorBrush x:Key="Secondary" Color="#5A687D"/>
+    <SolidColorBrush x:Key="Secondary" Color="#475569"/>
     <SolidColorBrush x:Key="Accent" Color="#2563EB"/>
     <SolidColorBrush x:Key="AccentHover" Color="#1D4FD7"/>
     <SolidColorBrush x:Key="AccentText" Color="#1D4ED8"/>

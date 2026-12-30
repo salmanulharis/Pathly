@@ -17,7 +17,14 @@ Neither needs administrator rights.
 | Ctrl+F, F5 | Search results, recheck everything |
 | Ctrl+C, Ctrl+X | Copy or cut the selected files for Explorer |
 | Ctrl+Shift+C | Copy the selected paths as text |
-| Enter, Del | Open, move to the Recycle Bin (asks first) |
+| Enter, Alt+Enter | Open, show details |
+| Del | Move to the Recycle Bin (asks first) |
+| Ctrl+Z | Undo a change to the list (never moves or restores files) |
+
+## More ways in and out
+- **Drag files out** of the results into any folder or app. They are always copied, never moved.
+- **Extract paths from text**, **Import a list** (TXT or CSV, including Pathly's own export) and **Base folder for relative paths** are in the Browse… and ••• menus.
+- **Copy to…**, **Move to…**, **Paste files to…** and **Download…** accept a typed or pasted folder and can create it if you ask.
 
 ## Build
 Needs the .NET 10 SDK.
@@ -29,7 +36,7 @@ Needs the .NET 10 SDK.
     dotnet test tests/Pathly.Tests                            # unit and integration tests, about 12 seconds
     dotnet build tests/Pathly.UiTests
     tests\Pathly.UiTests\bin\Debug\net10.0-windows\Pathly.UiTests.exe flow [part of a name]
-    ...Pathly.UiTests.exe perf [memory]                       # use a Release build
+    ...Pathly.UiTests.exe perf <scenario>                     # use a Release build; scenarios are listed in Perf.cs
     ...Pathly.UiTests.exe shots <folder>
 
 `flow` and `perf` run on a private Windows window station with its own clipboard and keyboard, so they can't touch yours. `shots` opens windows behind the others and never uses the clipboard. All tests work in new, uniquely named folders. Tests of deletion put a few small files in the Recycle Bin and restore exactly those through the Shell.
@@ -39,4 +46,4 @@ Needs the .NET 10 SDK.
 - `src/Pathly`: the WPF app.
 - `tests/Pathly.Tests`, `tests/Pathly.UiTests`.
 
-Preferences are stored in `%LOCALAPPDATA%\Pathly\settings.json`. Checked paths and links are never saved or logged. Recent destinations are saved only if you turn that on.
+Preferences are stored in `%LOCALAPPDATA%\Pathly\settings.json`. Checked paths, links, the base folder and the undo history are never saved or logged. Recent destinations are saved only if you turn that on.

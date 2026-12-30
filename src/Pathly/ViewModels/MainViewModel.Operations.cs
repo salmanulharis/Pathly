@@ -89,7 +89,11 @@ public sealed partial class MainViewModel
         private set
         {
             _noticeTimer.Stop();
-            if (Set(ref _notification, value) && value is { Kind: NoticeKind.Info or NoticeKind.Success, HasDetails: false }) _noticeTimer.Start();
+            if (Set(ref _notification, value) && value is { Kind: NoticeKind.Info or NoticeKind.Success, HasDetails: false })
+            {
+                _noticeTimer.Interval = TimeSpan.FromSeconds(value.ActionText is null ? 6 : 12);
+                _noticeTimer.Start();
+            }
         }
     }
 
@@ -113,6 +117,9 @@ public sealed partial class MainViewModel
     }
 
     private List<string> LocalPaths() => Selection.Where(i => i.ExistsLocally).Select(i => i.Entry.Value).ToList();
+
+    /// <summary>What can be dragged to another program. Files inside a folder that is dragged too would arrive twice.</summary>
+    public List<string> DraggablePaths() => PathRelations.RemoveNested(LocalPaths()).Top;
 
     // ---------- Open and clipboard ----------
 
@@ -148,30 +155,40 @@ public sealed partial class MainViewModel
         if (failed.Count > 0) Notify(NoticeKind.Error, $"Couldn’t show {Count(failed.Count, "item", "items")}. The folder may no longer exist.", failed);
     }
 
-    private void PutOnClipboard(IEnumerable<ResultItem> items, bool cut)
+    private async void PutOnClipboard(IEnumerable<ResultItem> items, bool cut)
     {
         var (paths, _) = PathRelations.RemoveNested(items.Where(i => i.ExistsLocally).Select(i => i.Entry.Value));
-        if (!ClipboardService.SetFiles(paths, cut)) { ClipboardBusy(); return; }
+        if (await ClipboardService.SetFilesAsync(paths, cut) is var result and not ClipboardService.WriteResult.Done) { ExplainClipboard(result); return; }
         SyncCutState(cut ? paths : []);
         Notify(NoticeKind.Success, $"{Count(paths.Count, "file or folder", "files and folders")} {(cut ? "cut" : "copied")}. Paste in Explorer, or use “Paste files to…”.");
     }
 
-    private void CopyText(IEnumerable<string> lines, string one, string many)
+    private async void CopyText(IEnumerable<string> lines, string one, string many)
     {
         var list = lines.ToList();
-        if (ClipboardService.SetText(string.Join(Environment.NewLine, list))) Notify(NoticeKind.Success, $"Copied {Count(list.Count, one, many)} as text.");
-        else ClipboardBusy();
+        var result = await ClipboardService.SetTextAsync(string.Join(Environment.NewLine, list));
+        if (result == ClipboardService.WriteResult.Done) Notify(NoticeKind.Success, $"Copied {Count(list.Count, one, many)} as text.");
+        else ExplainClipboard(result);
     }
 
-    private void ClipboardBusy() => Notify(NoticeKind.Error, "Another app is using the clipboard. Try again.");
+    private void ExplainClipboard(ClipboardService.WriteResult result)
+    {
+        if (result == ClipboardService.WriteResult.Busy) ClipboardBusy();
+        else if (result == ClipboardService.WriteResult.NotPrepared) Notify(NoticeKind.Error, "There isn’t enough memory to copy this. The clipboard is unchanged.");
+        else if (result == ClipboardService.WriteResult.Lost) Notify(NoticeKind.Error, "Windows didn’t accept this, and the clipboard is now empty. Try again.");
+        // "Changed": a later copy took its place.
+    }
+
+    public void ClipboardBusy() => Notify(NoticeKind.Error, "Another app is using the clipboard. Try again.");
 
     // ---------- Cut state ----------
 
     /// <summary>Called when any program changes the clipboard, so dimmed rows always match what is really cut.</summary>
-    public void OnClipboardChanged()
+    public async void OnClipboardChanged()
     {
         if (_cut.Count == 0 && (Items.Count == 0 || !ClipboardService.HasFiles)) return;
-        SyncCutState(ClipboardService.GetFiles() is { IsCut: true } files ? files.Paths : []);
+        if (await ClipboardService.ReadAsync() is not { } content) return; // busy: another change will follow
+        SyncCutState(content.Files is { IsCut: true } files ? files.Paths : []);
     }
 
     private void SyncCutState(IEnumerable<string> paths)
@@ -203,16 +220,24 @@ public sealed partial class MainViewModel
 
     private async Task PasteFilesAsync(string? destination)
     {
-        if (ClipboardService.GetFiles() is not { } files)
+        var content = await ClipboardService.ReadAsync();
+        if (content is null) { ClipboardBusy(); return; }
+        if (content.Files is not { } files)
         {
             Notify(NoticeKind.Info, "The clipboard has no files. Copy or cut files here or in Explorer first.");
             return;
+        }
+        if (destination is null)
+        {
+            destination = await AskFolderAsync(files.IsCut ? TransferKind.Move : TransferKind.Copy, files.Paths.Count, "from the clipboard");
+            if (destination is null) return;
+            if (files.IsCut && ClipboardService.Sequence != files.Sequence) { Notify(NoticeKind.Info, "The clipboard changed while you chose a folder, so nothing was moved."); return; }
         }
         var result = await TransferAsync(files.IsCut ? TransferKind.Move : TransferKind.Copy, files.Paths, destination);
         if (!files.IsCut || result is null || result.Moved.Count == 0) return; // nothing left its place, so the clipboard is still right
         var unmoved = result.Outcomes.Where(o => o.StillToMove).Select(o => o.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var remaining = files.Paths.Where(unmoved.Contains).ToList(); // in the order they were cut
-        if (ClipboardService.KeepOnlyCut(files, remaining))
+        if (await ClipboardService.KeepOnlyCutAsync(files, remaining) == ClipboardService.WriteResult.Done)
         {
             SyncCutState(remaining);
             if (remaining.Count > 0 && Notification is { } n)
@@ -226,13 +251,27 @@ public sealed partial class MainViewModel
     /// <param name="destination">Null asks for a folder.</param>
     public void CopyOrMoveTo(TransferKind kind, string? destination) => _ = TransferAsync(kind, LocalPaths(), destination);
 
+    /// <returns>The folder, which exists, or null if the user cancelled. Cancelling changes nothing.</returns>
+    private async Task<string?> AskFolderAsync(TransferKind kind, int count, string? origin = null)
+    {
+        var (verb, note) = kind switch
+        {
+            TransferKind.Move => ("Move", "They leave their present location."),
+            TransferKind.Download => ("Download", "Downloaded files are never opened automatically."),
+            _ => ("Copy", "The originals stay where they are."),
+        };
+        var what = kind == TransferKind.Download ? Count(count, "file", "files") : Count(count, "item", "items");
+        var dialog = new FolderDialog($"{verb} {what}{(origin is null ? "" : " " + origin)} to", note, $"{verb} {what}", RecentDestinations, title => PickFolder(title));
+        return await ShowAsync(dialog, dialog.Answer);
+    }
+
     /// <returns>What happened, or null if nothing was started.</returns>
     public async Task<TransferResult?> TransferAsync(TransferKind kind, IReadOnlyList<string> sources, string? destination)
     {
         if (sources.Count == 0 || Operation is not null) return null;
         var (verb, done) = kind == TransferKind.Move ? ("Moving", "Moved") : ("Copying", "Copied");
-        destination ??= PickFolder($"{(kind == TransferKind.Move ? "Move" : "Copy")} {Count(sources.Count, "item", "items")} to");
-        if (destination is null) return null;
+        destination ??= await AskFolderAsync(kind, sources.Count);
+        if (destination is null || Operation is not null) return null;
 
         TransferResult? result = null;
         await RunOperationAsync(verb, async operation =>
@@ -277,8 +316,9 @@ public sealed partial class MainViewModel
     public async Task DownloadAsync(string? destination)
     {
         var items = Selection.Where(i => i.IsDownloadable).ToList();
-        destination ??= PickFolder($"Download {Count(items.Count, "file", "files")} to");
-        if (destination is null || items.Count == 0) return;
+        if (items.Count == 0) return;
+        destination ??= await AskFolderAsync(TransferKind.Download, items.Count);
+        if (destination is null) return;
         await RunOperationAsync("Downloading", async operation =>
         {
             var ct = operation.Cancellation.Token;
@@ -319,6 +359,7 @@ public sealed partial class MainViewModel
         }
         if (added.Count == 0) return;
         InputText = string.Join(Environment.NewLine, new[] { InputText.TrimEnd() }.Concat(added.Select(i => i.Entry.Value)));
+        _appliedInput = InputText;
         if (_isSubmitting) _ = SubmitAsync(recheck: false);
         Items.ReplaceAll(next);
         StartCheck(added);
@@ -355,6 +396,7 @@ public sealed partial class MainViewModel
         if (relocated.Count > 0)
         {
             var renames = relocated.ToDictionary(p => p.Key.Entry.Key, p => p.Value, StringComparer.Ordinal);
+            _undo.ForEach(s => s.Moves.Add(renames));
             foreach (var (item, path) in relocated) item.MoveTo(path);
             RewriteInput(e => renames.GetValueOrDefault(e.Key) ?? e.Original);
             // The new path may already have been listed.
@@ -459,6 +501,7 @@ public sealed partial class MainViewModel
 
     private async Task<ConflictDecision?> AskConflictAsync(Conflict conflict, int remaining, TransferPlan plan)
     {
+        while (Dialog is not null) await Task.Delay(50); // never takes away something the user has open
         var dialog = new ConflictDialog(conflict, remaining, plan);
         Dialog = dialog;
         try { return await dialog.Answer; }
@@ -472,8 +515,8 @@ public sealed partial class MainViewModel
         if (Dialog is not null) Dialog.Dismiss();
         else if (Operation is not null) CancelOperation.Execute(null);
         else if (IsChecking) StopChecking();
-        else if (Notification is not null) Notification = null;
         else if (HasItems && IsInputOpen) IsInputOpen = false;
+        else if (Notification is not null) Notification = null;
         else return false;
         return true;
     }

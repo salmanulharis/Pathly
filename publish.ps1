@@ -16,10 +16,14 @@ foreach ($kind in 'Portable', 'Lightweight') {
     Start-Sleep -Seconds 3
     if ($app.HasExited) { throw "The $kind build doesn't start (exit code $($app.ExitCode))." }
     [void]$app.CloseMainWindow()
-    if (-not $app.WaitForExit(5000)) { $app.Kill() }
+    if (-not $app.WaitForExit(5000)) { $app.Kill(); $app.WaitForExit() }
+    # Virus scanners tend to look at a new program just after it ran.
+    for ($try = 1; ; $try++) {
+        try { [IO.File]::Open("$out\Pathly.exe", 'Open', 'Read', 'None').Dispose(); break } catch { if ($try -eq 60) { throw }; Start-Sleep -Milliseconds 500 }
+    }
     if (Test-Path $env:PATHLY_SETTINGS_DIR) { Remove-Item $env:PATHLY_SETTINGS_DIR -Recurse -Force }
     Remove-Item Env:PATHLY_SETTINGS_DIR
-    Compress-Archive "$out\*" "$out.zip" -Force
+    Compress-Archive "$out\*" "$out.zip" -Force -ErrorAction Stop
     $extracted = (Get-ChildItem $out -File | Measure-Object Length -Sum).Sum
     '{0,-12} {1,6:N1} MB extracted  {2,6:N1} MB zipped' -f $kind, ($extracted / 1MB), ((Get-Item "$out.zip").Length / 1MB)
     Get-ChildItem $out | ForEach-Object { '    {0,-28} {1,7:N1} MB' -f $_.Name, ($_.Length / 1MB) }

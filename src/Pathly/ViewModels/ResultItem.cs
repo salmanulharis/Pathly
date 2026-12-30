@@ -29,6 +29,10 @@ public sealed class ResultItem(PathEntry entry) : Observable
     public bool IsMissingFile => Entry.IsFileSystem && Status == Availability.Missing;
     public bool IsDownloadable => IsUrl && Status == Availability.Online;
     public string FullText => Entry.Value;
+    public bool IsOutsideBase => Entry.IsOutsideBase;
+    /// <summary>For the tooltip: the whole location, and anything unusual about it.</summary>
+    public string FullTip => Entry.IsOutsideBase ? $"{Entry.Value}\nEntered as {Entry.Original}, which leads outside the base folder."
+        : ListFiles.HasPrivateParts(Entry) ? ListFiles.PublicForm(Entry) + "\nPrivate parts are hidden here." : Entry.Value;
 
     public string Name => Entry.Kind switch
     {
@@ -67,6 +71,8 @@ public sealed class ResultItem(PathEntry entry) : Observable
         _ => "Error",
     };
 
+    public string StatusLabel => IsOutsideBase ? StatusText + "  ·  outside base" : Entry.NeedsBase ? "Needs base folder" : StatusText;
+
     public StatusTone Tone => Status switch
     {
         Availability.Found or Availability.Folder or Availability.Online => StatusTone.Success,
@@ -99,7 +105,8 @@ public sealed class ResultItem(PathEntry entry) : Observable
             _iconRequested = true;
             var path = IsUrl ? Name : Entry.Value;
             var ownIcon = Status == Availability.Found && Entry.Kind == EntryKind.LocalPath &&
-                Path.GetExtension(path).ToUpperInvariant() is ".EXE" or ".ICO" && FileSystemProbe.GetDriveType(path) == DriveType.Fixed;
+                Path.GetExtension(path).ToUpperInvariant() is ".EXE" or ".ICO" && !Result.IsOnlineOnly && // reading a cloud file would download it
+                FileSystemProbe.GetDriveType(path) == DriveType.Fixed;
             return _icon = IconService.Get(path, IsFolder, ownIcon, image => { _icon = image; Raise(nameof(Icon)); });
         }
     }
@@ -123,6 +130,14 @@ public sealed class ResultItem(PathEntry entry) : Observable
     {
         CheckId++;
         Apply(new CheckResult(Availability.NotChecked, "The check was stopped."));
+    }
+
+    /// <summary>The same place entered differently, for example as a relative path.</summary>
+    public void Adopt(PathEntry entry)
+    {
+        if (Entry == entry) return;
+        Entry = entry;
+        Raise(null);
     }
 
     public void MoveTo(string path)

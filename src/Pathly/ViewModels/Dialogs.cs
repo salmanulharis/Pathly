@@ -56,13 +56,15 @@ public sealed class ConflictDialog(Conflict conflict, int remaining, TransferPla
     public string Message => conflict.Kind switch
     {
         ConflictKind.Folder => $"In {Where}. Merging adds the new content and keeps everything already there. If files inside have the same name, you’ll be asked about them next.",
+        ConflictKind.File when !conflict.CanReplace => $"In {Where}. This location can’t confirm which file would be replaced, so replacing isn’t offered. Keeping both adds the new file under a numbered name.",
         ConflictKind.File => $"In {Where}. Keeping both adds the new file under a numbered name.",
-        _ => $"In {Where}. One is a file or link and the other a folder, so it can’t be replaced or merged.",
+        _ when conflict.InvolvesLink => $"In {Where}. A link is involved, and replacing or merging could change files somewhere else, so neither is offered.",
+        _ => $"In {Where}. One is a file and the other a folder, so it can’t be replaced or merged.",
     };
     public string NewLabel => plan.Kind switch { TransferKind.Download => "Download", TransferKind.Move => "Moving", _ => "Copying" };
     public string NewInfo => Describe(conflict.Source.IsDirectory, conflict.Source.Size, conflict.Source.Modified, conflict.ExistingModified);
     public string ExistingInfo => Describe(conflict.ExistingIsDirectory, conflict.ExistingSize, conflict.ExistingModified, conflict.Source.Modified);
-    public bool CanReplace => conflict.Kind != ConflictKind.Mismatch;
+    public bool CanReplace => IsFolder || conflict.CanReplace;
     public string ReplaceText => IsFolder ? "Merge folders" : "Replace";
     public bool HasMore => remaining > 0;
     public string ApplyText

@@ -19,7 +19,11 @@ public sealed class ActionButton : Button
 public sealed class ResultsList : ListView
 {
     /// <summary>Selects many items as one change; adding to SelectedItems one by one is quadratic.</summary>
-    public void Select(IEnumerable<object> items) => SetSelectedItems(items);
+    public void Select(IEnumerable<object> items)
+    {
+        UnselectAll(); // quick, whereas WPF takes rows out of a large selection one by one, searching for each
+        SetSelectedItems(items);
+    }
 
     // WPF selects just the focused row whenever focus moves within the list and the keyboard was used last, even if a
     // screen reader or a closing menu moved it. That silently dropped the rest of a multiple selection. Only a
@@ -45,7 +49,17 @@ public static class Ui
 {
     /// <summary>Moves keyboard focus to the element when it appears, for dialogs.</summary>
     public static readonly DependencyProperty FocusOnLoadProperty = DependencyProperty.RegisterAttached("FocusOnLoad", typeof(bool), typeof(Ui),
-        new PropertyMetadata(false, (d, e) => { if (e.NewValue is true) { var element = (FrameworkElement)d; if (element.IsLoaded) element.Focus(); else element.Loaded += (_, _) => element.Focus(); } }));
+        new PropertyMetadata(false, (d, e) =>
+        {
+            if (e.NewValue is not true) return;
+            var element = (FrameworkElement)d;
+            if (element.IsLoaded) Focus(); else element.Loaded += (_, _) => Focus();
+            void Focus()
+            {
+                element.Focus();
+                (element as TextBox)?.SelectAll(); // typing or pasting replaces what was filled in
+            }
+        }));
 
     public static void SetFocusOnLoad(DependencyObject d, bool value) => d.SetValue(FocusOnLoadProperty, value);
     public static bool GetFocusOnLoad(DependencyObject d) => (bool)d.GetValue(FocusOnLoadProperty);

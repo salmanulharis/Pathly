@@ -44,7 +44,7 @@ public sealed partial class MainViewModel
     public Command ResetPreferences { get; private set; } = null!;
 
     // Quick actions work on what the filter and search currently show, and say how many items that is.
-    private int _scopeFiles, _scopeMissing, _scopeAvailable, _scopeFailed;
+    private int _scopeFiles, _scopeMissing, _scopeMissingFiles, _scopeAvailable, _scopeFailed;
     private IEnumerable<ResultItem> Scope => View.Cast<ResultItem>();
     private static bool IsAvailable(ResultItem i) => i.ExistsLocally || i.IsDownloadable;
     private static bool IsFailed(ResultItem i) => !IsAvailable(i) && i.Status is not (Availability.Checking or Availability.InvalidPath);
@@ -53,17 +53,17 @@ public sealed partial class MainViewModel
     public string SelectMissingText => $"Select missing ({_scopeMissing:N0})";
     public string CopyFoundFilesText => $"Copy found files ({_scopeFiles:N0})";
     public string CopyFoundPathsText => $"Copy available paths as text ({_scopeAvailable:N0})";
-    public string CopyMissingPathsText => $"Copy missing paths ({_scopeMissing:N0})";
+    public string CopyMissingPathsText => $"Copy missing paths as text ({_scopeMissing:N0})";
     public string RecheckFailedText => $"Recheck unavailable ({_scopeFailed:N0})";
     public string RemoveMissingText => $"Remove missing from list ({_scopeMissing:N0})";
-    public string LocateMissingText => $"Locate missing files… ({_scopeMissing:N0})";
+    public string LocateMissingText => $"Locate missing files… ({_scopeMissingFiles:N0})";
     public string ScopeNote => View.Count == Items.Count ? "" : $"Applies to the {View.Count:N0} shown";
 
     private void CreateListCommands()
     {
         void Request(IEnumerable<ResultItem> items) => SelectionRequested?.Invoke(items.ToList());
-        BrowseFiles = new(() => { if (PickFiles() is { Count: > 0 } files) AddLines(files, alwaysCheck: true); });
-        BrowseFolder = new(() => { if (PickFolders("Choose folders to check") is { Count: > 0 } folders) AddLines(folders, alwaysCheck: true); });
+        BrowseFiles = new(() => { if (PickFiles() is { Count: > 0 } files) _ = AddLines(files, alwaysCheck: true); });
+        BrowseFolder = new(() => { if (PickFolders("Choose folders to check") is { Count: > 0 } folders) _ = AddLines(folders, alwaysCheck: true); });
         SelectAvailable = Add(new(() => Request(Scope.Where(IsAvailable)), () => _scopeAvailable > 0));
         SelectMissing = Add(new(() => Request(Scope.Where(i => i.Status == Availability.Missing)), () => _scopeMissing > 0));
         InvertSelection = Add(new(() => { var now = Selection.ToHashSet(); Request(Scope.Where(i => !now.Contains(i))); }, () => View.Count > 0));
@@ -76,7 +76,7 @@ public sealed partial class MainViewModel
         RecheckSelected = Add(new(() => StartCheck(Selection), () => Selection.Count > 0));
         RemoveMissing = Add(new(() => RemoveFromList(Scope.Where(i => i.Status == Availability.Missing)), () => _scopeMissing > 0));
         RemoveSelected = Add(new(() => RemoveFromList(Selection), () => Selection.Count > 0));
-        LocateAllMissing = Add(new(() => _ = LocateAsync(Scope.Where(i => i.IsMissingFile).ToList()), () => Scope.Any(i => i.IsMissingFile) && Operation is null));
+        LocateAllMissing = Add(new(() => _ = LocateAsync(Scope.Where(i => i.IsMissingFile).ToList()), () => _scopeMissingFiles > 0 && Operation is null));
         LocateSelected = Add(new(() => _ = LocateAsync(Selection.Where(i => i.IsMissingFile).ToList()), () => HasMissing && Operation is null));
         Import = new(() => _ = ImportAsync());
         ExportCsv = Add(new(() => _ = ExportAsync(Scope.ToList(), csv: true), () => View.Count > 0));
@@ -89,14 +89,15 @@ public sealed partial class MainViewModel
 
     private void UpdateScope()
     {
-        int files = 0, missing = 0, available = 0, failed = 0;
+        int files = 0, missing = 0, missingFiles = 0, available = 0, failed = 0;
         foreach (var i in Scope)
         {
             if (i.Entry.IsFileSystem && i.Status == Availability.Found) files++;
             if (i.Status == Availability.Missing) missing++;
+            if (i.IsMissingFile) missingFiles++; // a web address can be missing too, but can't be searched for
             if (IsAvailable(i)) available++; else if (IsFailed(i)) failed++;
         }
-        (_scopeFiles, _scopeMissing, _scopeAvailable, _scopeFailed) = (files, missing, available, failed);
+        (_scopeFiles, _scopeMissing, _scopeMissingFiles, _scopeAvailable, _scopeFailed) = (files, missing, missingFiles, available, failed);
         foreach (var name in new[] { nameof(SelectAvailableText), nameof(SelectMissingText), nameof(CopyFoundFilesText), nameof(CopyFoundPathsText),
             nameof(CopyMissingPathsText), nameof(RecheckFailedText), nameof(RemoveMissingText), nameof(LocateMissingText), nameof(ScopeNote) }) Raise(name);
     }
@@ -109,8 +110,24 @@ public sealed partial class MainViewModel
         try
         {
             var text = await ListFiles.ReadAsync(path);
-            if (string.IsNullOrWhiteSpace(text)) Notify(NoticeKind.Info, "That file is empty.");
-            else AddLines([text.Trim()], alwaysCheck: true);
+            if (string.IsNullOrWhiteSpace(text)) { Notify(NoticeKind.Info, "That file is empty."); return; }
+            if (Path.GetExtension(path).ToLowerInvariant() is not (".csv" or ".tsv")) { await AddLines([text.Trim()], alwaysCheck: true); return; }
+
+            // Only the paths are taken over. Exported statuses, sizes and dates may be outdated, so everything is checked again.
+            var table = await Task.Run(() => CsvTable.Parse(text));
+            var column = table.PathColumn;
+            if (column is null && table.Columns.Count > 0)
+            {
+                var dialog = new ColumnDialog(table);
+                column = await ShowAsync(dialog, dialog.Answer);
+                if (column is null) return;
+            }
+            var (values, empty) = column is { } c ? table.Values(c) : ([], 0);
+            if (values.Count == 0) { Notify(NoticeKind.Info, "No paths were found in that file."); return; }
+            Notification = null;
+            await AddLines(values, alwaysCheck: true);
+            if (Notification is null) // otherwise relative paths need a base folder, which matters more
+                Notify(NoticeKind.Success, $"Imported {Count(values.Count, "row", "rows")} from {Path.GetFileName(path)}{(empty > 0 ? $"  ·  {Count(empty, "row", "rows")} without a path skipped" : "")}. Checking them again.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Notify(NoticeKind.Error, "Couldn’t import that file.", [e.Message]); }
     }
@@ -139,7 +156,7 @@ public sealed partial class MainViewModel
                 ? ListFiles.ToCsv(items.Select(i => new ExportRow(i.Name, TypeOf(i), i.StatusText, i.Entry, i.Result.Size, i.Result.Modified, i.Result.Detail)), includePrivate)
                 : ListFiles.ToText(items.Select(i => i.Entry), includePrivate));
             await ListFiles.SaveAsync(path, content);
-            Notify(NoticeKind.Success, $"Exported {Count(items.Count, "entry", "entries")} to {Path.GetFileName(path)}", null, "Show file", () => _ = Core.Operations.ShellLauncher.RevealAsync([path]));
+            Notify(NoticeKind.Success, $"Exported {Count(items.Count, "entry", "entries")} to {Path.GetFileName(path)}{(sensitive > 0 && !includePrivate ? $"  ·  private parts of {Count(sensitive, "link", "links")} left out" : "")}", null, "Show file", () => _ = Core.Operations.ShellLauncher.RevealAsync([path]));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Notify(NoticeKind.Error, "Couldn’t save the export.", [e.Message]); }
     }
@@ -159,7 +176,7 @@ public sealed partial class MainViewModel
     public ObservableCollection<string> RecentDestinations { get; } = [];
     public bool HasDestinations => RecentDestinations.Count > 0;
 
-    private void RememberDestination(string path)
+    internal void RememberDestination(string path)
     {
         for (var i = RecentDestinations.Count - 1; i >= 0; i--) if (Core.Operations.PathRelations.AreEqual(RecentDestinations[i], path)) RecentDestinations.RemoveAt(i);
         RecentDestinations.Insert(0, path);

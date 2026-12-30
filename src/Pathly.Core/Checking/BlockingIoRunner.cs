@@ -12,9 +12,9 @@ public sealed class BlockingIoRunner(int maxThreads)
     private readonly SemaphoreSlim _slots = new(maxThreads, maxThreads);
 
     /// <exception cref="TimeoutException">The call, or the wait for a free thread, exceeded the timeout.</exception>
-    public async Task<T> RunAsync<T>(Func<T> work, TimeSpan timeout, CancellationToken ct)
+    public async Task<T> RunAsync<T>(Func<T> work, TimeSpan timeout, CancellationToken ct, TimeSpan? slotTimeout = null)
     {
-        if (!await _slots.WaitAsync(timeout * 3, ct).ConfigureAwait(false)) throw new TimeoutException();
+        if (!await _slots.WaitAsync(slotTimeout ?? timeout * 3, ct).ConfigureAwait(false)) throw new TimeoutException();
 
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         SafeWaitHandle? handle = null;

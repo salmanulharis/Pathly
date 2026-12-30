@@ -34,11 +34,20 @@ public static class ShellFileOperations
                 foreach (var item in queue) outcomes[item.Source.Path] = Cancelled(item.Source.Path);
                 return;
             }
+            var misplaced = queue.Select(i => i.TargetFolder).Distinct(StringComparer.OrdinalIgnoreCase).Select(f => (Folder: f, Problem: plan.WhyNotInto(f)))
+                .Where(f => f.Problem is not null).ToDictionary(f => f.Folder, f => f.Problem, StringComparer.OrdinalIgnoreCase);
+            if (misplaced.Count > 0)
+            {
+                foreach (var item in queue)
+                    if (misplaced.TryGetValue(item.TargetFolder, out var problem)) outcomes[item.Source.Path] = new(item.Source.Path, OutcomeState.Failed, problem);
+                queue = queue.Where(i => !misplaced.ContainsKey(i.TargetFolder)).ToList();
+                continue;
+            }
             var done = outcomes.Count;
             var monitor = new Monitor(queue.Select(i => i.Source.Path), ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = plan.Items.Count }))
             {
                 // Looked at again immediately before each replacement, not just when the user was asked.
-                Refuse = path => bySource[path] is { Replace: true } item && HasChanged(item) ? "The existing file changed after you were asked, so it was not replaced." : null,
+                Refuse = path => bySource[path] is var item && plan.WhyNotInto(item.TargetFolder) is { } moved ? moved : item.Replace ? WhyNotReplace(item) : null,
             };
             Perform(flags, monitor, (operation, path) =>
             {
@@ -48,7 +57,11 @@ public static class ShellFileOperations
                 if (plan.Kind == TransferKind.Move) operation.MoveItem(Item(path), folder, name, IntPtr.Zero);
                 else operation.CopyItem(Item(path), folder, name, IntPtr.Zero);
             });
-            queue = Settle(queue, i => i.Source.Path, monitor, item => outcomes[item.Source.Path] = monitor.OutcomeFor(item.Source.Path, item.TargetPath));
+            queue = Settle(queue, i => i.Source.Path, monitor, item =>
+            {
+                var outcome = monitor.OutcomeFor(item.Source.Path, item.TargetPath);
+                outcomes[item.Source.Path] = outcome is { State: OutcomeState.Succeeded, Message: null } ? outcome with { Message = item.Note } : outcome;
+            });
         }
     }
 
@@ -63,11 +76,15 @@ public static class ShellFileOperations
         return queue.Where(i => !settled.Contains(path(i))).ToList();
     }
 
-    internal static bool HasChanged(PlannedTransfer item)
+    /// <summary>
+    /// Null if the existing file is still exactly the one the user agreed to replace. Windows has no "replace only this
+    /// file" operation, so a moment remains between this check and the replacement itself.
+    /// </summary>
+    internal static string? WhyNotReplace(PlannedTransfer item)
     {
-        var now = FileSystemProbe.Probe(item.TargetPath);
-        if (now.Status == Availability.Missing) return false; // gone: nothing left to protect
-        return now.Status != Availability.Found || now.Size != item.Conflict!.ExistingSize || now.Modified != item.Conflict.ExistingModified;
+        if (FileStamp.Of(item.TargetPath) is { } now) return now == item.Conflict!.Existing ? null : "The existing file changed after you were asked, so it was not replaced.";
+        return FileSystemProbe.Probe(item.TargetPath).Status == Availability.Missing ? null // gone: nothing left to protect
+            : "The existing file can’t be inspected any more, so it was not replaced.";
     }
 
     /// <summary>Turns step results into one outcome per selected item, and tidies up folders emptied by a merge.</summary>
@@ -104,7 +121,7 @@ public static class ShellFileOperations
                 outcomes.Add(new(root, OutcomeState.Failed, $"{failed} of {results.Count} items inside failed. {Path.GetFileName(first.Source)}: {first.Message}", target));
             }
             else if (cancelled > 0 || (ct.IsCancellationRequested && results.Count == 0)) outcomes.Add(new(root, OutcomeState.Cancelled, $"Cancelled part-way: {cancelled} of {results.Count} items inside were not {(isMove ? "moved" : "copied")}."));
-            else outcomes.Add(new(root, OutcomeState.Succeeded, skipped > 0 ? $"{skipped} file{(skipped == 1 ? "" : "s")} inside skipped." : null, target)
+            else outcomes.Add(new(root, OutcomeState.Succeeded, MergeNote(results, skipped), target)
             {
                 Incomplete = isMove && Directory.Exists(root),
             });
@@ -112,7 +129,21 @@ public static class ShellFileOperations
         return new TransferResult(outcomes, moved);
     }
 
+    private static string? MergeNote(List<ItemOutcome> inside, int skipped)
+    {
+        var links = inside.Count(r => r.Reason == SkipReason.Link);
+        var notes = new List<string>();
+        if (skipped > links) notes.Add($"{skipped - links} file{(skipped - links == 1 ? "" : "s")} inside skipped.");
+        if (links > 0) notes.Add(inside.First(r => r.Reason == SkipReason.Link).Message!);
+        notes.AddRange(inside.Where(r => r is { State: OutcomeState.Succeeded, Message: not null }).Select(r => $"{Path.GetFileName(r.Source)}: {r.Message}").Take(3));
+        return notes.Count == 0 ? null : string.Join(" ", notes);
+    }
+
     public static Task<List<ItemOutcome>> RecycleAsync(IEnumerable<string> paths, Action<OperationProgress>? progress, CancellationToken ct) =>
+        RecycleAsync(paths, progress, RecycleBinPolicy.WhyNotRecyclable, ct);
+
+    /// <param name="policy">Replaced by tests, to prove that the check made while Windows deletes is enough on its own.</param>
+    internal static Task<List<ItemOutcome>> RecycleAsync(IEnumerable<string> paths, Action<OperationProgress>? progress, Func<string, CancellationToken, string?> policy, CancellationToken ct) =>
         StaRunner.RunAsync(() =>
         {
             var (top, covered) = PathRelations.RemoveNested(paths);
@@ -126,7 +157,7 @@ public static class ShellFileOperations
                 if (probe.Status is not (Availability.Found or Availability.Folder)) refusal = probe.Detail ?? "The item is no longer available.";
                 else
                 {
-                    try { refusal = RecycleBinPolicy.WhyNotRecyclable(path, ct); }
+                    try { refusal = policy(path, ct); }
                     catch (OperationCanceledException) { outcomes.Add(Cancelled(path)); continue; }
                 }
                 if (refusal is null) queue.Add(path);
@@ -138,7 +169,11 @@ public static class ShellFileOperations
             {
                 if (ct.IsCancellationRequested) { outcomes.AddRange(queue.Select(Cancelled)); break; }
                 var done = total - queue.Count;
-                var monitor = new Monitor(queue, ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = total }));
+                var monitor = new Monitor(queue, ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = total }))
+                {
+                    // A file may have grown since. Windows itself doesn't stop a file that is too large: it deletes it for good.
+                    Refuse = path => File.Exists(path) ? policy(path, CancellationToken.None) : null,
+                };
                 Perform(Common | FileOperationFlags.NoConfirmation | FileOperationFlags.RecycleOnDelete | FileOperationFlags.WantNukeWarning, monitor,
                     (operation, path) => operation.DeleteItem(Item(path), IntPtr.Zero));
 
@@ -220,7 +255,7 @@ public static class ShellFileOperations
         public ItemOutcome OutcomeFor(string source, string? expectedTarget)
         {
             var s = _states[source];
-            if (s.Refusal is not null) return new(source, OutcomeState.Skipped, s.Refusal) { Reason = SkipReason.TargetChanged };
+            if (s.Refusal is not null) return new(source, OutcomeState.Skipped, s.Refusal) { Reason = SkipReason.TargetChanged }; // recycling reports it as a failure instead
             if (s.Result < 0 && !IsCancel(s.Result)) return new(source, OutcomeState.Failed, ShellErrors.Describe(s.Result));
             if (s.NestedFailures > 0 && !ct.IsCancellationRequested)
                 return new(source, OutcomeState.Failed,
@@ -238,8 +273,8 @@ public static class ShellFileOperations
             var outcome = OutcomeFor(source, null);
             if (_states[source].Refusal is { } refusal) return new(source, OutcomeState.Failed, refusal);
             // Success without a place in the Recycle Bin would mean it can't be restored. Never call that a success.
-            return outcome is { State: OutcomeState.Succeeded, ResultPath: null }
-                ? new(source, OutcomeState.Failed, "Windows removed this but didn’t confirm it is in the Recycle Bin. Check the Recycle Bin.") : outcome;
+            return outcome.State == OutcomeState.Succeeded && !Path.Exists(outcome.ResultPath)
+                ? new(source, OutcomeState.Failed, "Windows removed this without confirming that it is in the Recycle Bin, so it may not be possible to restore it.") : outcome;
         }
 
         private static bool IsCancel(int hr) => hr is Abort or unchecked((int)0x80270000) or unchecked((int)0x80270001) or unchecked((int)0x800704C7);

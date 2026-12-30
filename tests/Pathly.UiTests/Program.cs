@@ -1,7 +1,7 @@
 using Pathly.UiTests;
 
 // flow [name]     end-to-end checks on a private window station with its own clipboard
-// perf [memory]   measurements, also off-screen
+// perf <scenario>  measurements, also off-screen; see Perf.cs for the scenarios
 // shots <folder>  screenshots of sample data on the visible desktop; never uses the clipboard
 internal static class Program
 {
@@ -16,7 +16,7 @@ internal static class Program
         return mode switch
         {
             "flow" => Harness.Host(() => Flow.RunAsync(option)),
-            "perf" => Harness.Host(() => Perf.RunAsync(option is null ? [1000, 5000, 10000] : option == "memory" ? [] : [int.Parse(option)])),
+            "perf" => Harness.Host(() => Perf.RunAsync(option ?? "existing")),
             "shots" when option is not null => Harness.Host(() => Shots.RunAsync(option)),
             _ => 2,
         };

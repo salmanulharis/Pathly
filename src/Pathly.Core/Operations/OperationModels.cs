@@ -1,10 +1,12 @@
+using Pathly.Core.Native;
+
 namespace Pathly.Core.Operations;
 
 public enum TransferKind { Copy, Move, Download }
 
 public enum OutcomeState { Succeeded, Skipped, Failed, Cancelled }
 
-public enum SkipReason { None, AlreadyThere, WithParent, ByChoice, TargetChanged }
+public enum SkipReason { None, AlreadyThere, WithParent, ByChoice, TargetChanged, Link }
 
 /// <param name="Source">The path or URL the outcome refers to.</param>
 /// <param name="ResultPath">Where the item ended up, when it succeeded.</param>
@@ -18,7 +20,7 @@ public sealed record ItemOutcome(string Source, OutcomeState State, string? Mess
     public bool StillToMove => State switch
     {
         OutcomeState.Succeeded => Incomplete,
-        OutcomeState.Skipped => Reason is SkipReason.ByChoice or SkipReason.TargetChanged,
+        OutcomeState.Skipped => Reason is SkipReason.ByChoice or SkipReason.TargetChanged or SkipReason.Link,
         _ => true,
     };
 }
@@ -48,7 +50,14 @@ public enum ConflictChoice { Replace, Merge, Skip, KeepBoth }
 
 public sealed record ConflictDecision(ConflictChoice Choice, bool ApplyToAll);
 
-public sealed record Conflict(ConflictKind Kind, TransferSource Source, string TargetFolder, bool ExistingIsDirectory, long? ExistingSize, DateTime? ExistingModified);
+public sealed record Conflict(ConflictKind Kind, TransferSource Source, string TargetFolder, bool ExistingIsDirectory, long? ExistingSize, DateTime? ExistingModified)
+{
+    /// <summary>Exactly which version of the existing file the user is asked about.</summary>
+    internal FileStamp? Existing { get; init; }
+    public bool InvolvesLink { get; init; }
+    /// <summary>False where the drive gives files no identity: it could never be confirmed that the right file is replaced.</summary>
+    public bool CanReplace => Kind == ConflictKind.File && Existing is not null;
+}
 
 /// <param name="root">The selected item this belongs to: itself, or the folder being merged.</param>
 public sealed class PlannedTransfer(TransferSource source, string targetFolder, string targetName, string root)
@@ -60,6 +69,8 @@ public sealed class PlannedTransfer(TransferSource source, string targetFolder, 
     public string TargetPath => Path.Combine(TargetFolder, TargetName);
     public bool Replace { get; set; }
     public Conflict? Conflict { get; init; }
+    /// <summary>Something the user should know even if this succeeds.</summary>
+    public string? Note { get; init; }
 }
 
 public sealed record MergedFolder(string Source, string Target, string Root);
@@ -75,4 +86,12 @@ public sealed class TransferPlan(TransferKind kind, string destination)
     public List<MergedFolder> Merges { get; } = [];
     /// <summary>Items inside merged folders that were settled during planning.</summary>
     public List<(string Root, ItemOutcome Outcome)> SettledInside { get; } = [];
+
+    // Where each folder that will receive something really is.
+    private readonly Dictionary<string, (FileId? Id, string? Path)> _folders = new(StringComparer.OrdinalIgnoreCase);
+    internal void Remember(string folder) => _folders.TryAdd(folder, (FileStamp.IdOf(folder), NativeMethods.FinalPath(folder)));
+
+    /// <summary>Checked again right before writing, so a folder swapped for another one or for a link never receives anything.</summary>
+    internal string? WhyNotInto(string folder) => !_folders.TryGetValue(folder, out var then) || then == (FileStamp.IdOf(folder), NativeMethods.FinalPath(folder))
+        ? null : "The destination folder was removed, replaced or now leads somewhere else, so nothing was put there.";
 }

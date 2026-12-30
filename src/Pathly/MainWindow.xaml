@@ -26,37 +26,77 @@
             <MenuItem Icon="&#xE721;" Header="Locate missing files…" Command="{Binding LocateSelected}" Visibility="{Binding HasMissing, Converter={StaticResource ShowWhen}}"/>
             <MenuItem Icon="&#xE72C;" Header="Recheck" Command="{Binding RecheckSelected}"/>
             <MenuItem Icon="&#xE738;" Header="Remove from list (keeps files)" Command="{Binding RemoveSelected}"/>
+            <MenuItem Icon="&#xE946;" Header="Details…" InputGestureText="Alt+Enter" Command="{Binding ShowDetails}"/>
             <Separator/>
-            <MenuItem Icon="&#xE74D;" Header="Delete files…" InputGestureText="Del" Command="{Binding Delete}" Foreground="{DynamicResource Error}"/>
+            <MenuItem Icon="&#xE74D;" Header="Move to Recycle Bin…" InputGestureText="Del" Command="{Binding Delete}" Foreground="{DynamicResource Error}"/>
         </ContextMenu>
         <ContextMenu x:Key="ListMenu" x:Shared="False">
-            <MenuItem Icon="&#xE762;" Header="{Binding SelectAvailableText}" Command="{Binding SelectAvailable}"/>
-            <MenuItem Icon="&#xE711;" Header="{Binding SelectMissingText}" Command="{Binding SelectMissing}"/>
-            <MenuItem Icon="&#xE8AB;" Header="Invert selection" Command="{Binding InvertSelection}"/>
-            <Separator/>
+            <MenuItem Icon="&#xE762;" Header="Select">
+                <MenuItem Header="{Binding SelectAvailableText}" Command="{Binding SelectAvailable}"/>
+                <MenuItem Header="{Binding SelectMissingText}" Command="{Binding SelectMissing}"/>
+                <MenuItem Header="Invert selection" Command="{Binding InvertSelection}"/>
+            </MenuItem>
+            <MenuItem Icon="&#xE71B;" Header="Copy as text">
+                <MenuItem Header="{Binding CopyFoundPathsText}" Command="{Binding CopyFoundPaths}"/>
+                <MenuItem Header="{Binding CopyMissingPathsText}" Command="{Binding CopyMissingPaths}"/>
+                <MenuItem Header="Copy names as text" Command="{Binding CopyAllNames}"/>
+            </MenuItem>
             <MenuItem Icon="&#xE8C8;" Header="{Binding CopyFoundFilesText}" Command="{Binding CopyFoundFiles}"/>
-            <MenuItem Icon="&#xE71B;" Header="{Binding CopyFoundPathsText}" Command="{Binding CopyFoundPaths}"/>
-            <MenuItem Icon="&#xE71B;" Header="{Binding CopyMissingPathsText}" Command="{Binding CopyMissingPaths}"/>
-            <MenuItem Icon="&#xE8AC;" Header="Copy names as text" Command="{Binding CopyAllNames}"/>
+            <MenuItem Icon="&#xE77F;" Header="Paste files to a folder…" Command="{Binding PasteFiles}"/>
             <Separator/>
             <MenuItem Icon="&#xE721;" Header="{Binding LocateMissingText}" Command="{Binding LocateAllMissing}"/>
             <MenuItem Icon="&#xE72C;" Header="{Binding RecheckFailedText}" Command="{Binding RecheckFailed}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE710;" Header="Add to list">
+                <MenuItem Icon="&#xE8A5;" Header="Files…" Command="{Binding BrowseFiles}"/>
+                <MenuItem Icon="&#xE8B7;" Header="Folders…" Command="{Binding BrowseFolder}"/>
+                <MenuItem Icon="&#xE8B5;" Header="Import a list…" Command="{Binding Import}"/>
+                <MenuItem Icon="&#xE8D2;" Header="Extract paths from text…" Command="{Binding ExtractPaths}"/>
+            </MenuItem>
+            <MenuItem Icon="&#xEDE1;" Header="Export">
+                <MenuItem Header="Export as CSV…" Command="{Binding ExportCsv}"/>
+                <MenuItem Header="Export paths as text…" Command="{Binding ExportText}"/>
+                <MenuItem Header="Export selected as CSV…" Command="{Binding ExportSelectedCsv}" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}"/>
+                <MenuItem Header="Export selected paths as text…" Command="{Binding ExportSelectedText}" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}"/>
+            </MenuItem>
+            <MenuItem Icon="&#xE8B7;" Header="Base folder for relative paths…" Command="{Binding ChooseBase}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE7A7;" Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoList}"/>
             <MenuItem Icon="&#xE738;" Header="{Binding RemoveMissingText}" Command="{Binding RemoveMissing}"/>
-            <Separator/>
-            <MenuItem Icon="&#xE77F;" Header="Paste files to a folder…" Command="{Binding PasteFiles}"/>
-            <Separator/>
-            <MenuItem Icon="&#xE8B5;" Header="Import a list…" Command="{Binding Import}"/>
-            <MenuItem Icon="&#xEDE1;" Header="Export as CSV…" Command="{Binding ExportCsv}"/>
-            <MenuItem Icon="&#xEDE1;" Header="Export paths as text…" Command="{Binding ExportText}"/>
-            <MenuItem Icon="&#xEDE1;" Header="Export selected as CSV…" Command="{Binding ExportSelectedCsv}" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}"/>
-            <MenuItem Icon="&#xEDE1;" Header="Export selected paths as text…" Command="{Binding ExportSelectedText}" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}"/>
+            <MenuItem Icon="&#xE894;" Header="Clear list (keeps files)" Command="{Binding Clear}"/>
         </ContextMenu>
         <ContextMenu x:Key="BrowseMenu" x:Shared="False">
             <MenuItem Icon="&#xE8A5;" Header="Files…" Command="{Binding BrowseFiles}"/>
             <MenuItem Icon="&#xE8B7;" Header="Folders…" Command="{Binding BrowseFolder}"/>
             <Separator/>
             <MenuItem Icon="&#xE8B5;" Header="Import a list…" Command="{Binding Import}"/>
+            <MenuItem Icon="&#xE8D2;" Header="Extract paths from text…" Command="{Binding ExtractPaths}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE8B7;" Header="Base folder for relative paths…" Command="{Binding ChooseBase}"/>
         </ContextMenu>
+        <DataTemplate x:Key="BaseRow">
+            <DockPanel Height="30" Margin="2,0">
+                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Foreground="{DynamicResource Secondary}" Text="&#xE8B7;"/>
+                <TextBlock Margin="8,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="Relative to"/>
+                <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="ClearBase" Style="{StaticResource IconButton}" Height="26" FontSize="11" Content="&#xE711;" ToolTip="Stop using a base folder" AutomationProperties.Name="Stop using a base folder" Command="{Binding ClearBase}"/>
+                <Button DockPanel.Dock="Right" AutomationProperties.AutomationId="ChangeBase" Height="26" Padding="8,0" Margin="6,0,0,0" Content="Change…" Foreground="{DynamicResource AccentText}" Command="{Binding ChooseBase}"/>
+                <c:MiddleEllipsisText VerticalAlignment="Center" TailShare="0.6" Text="{Binding BaseFolder}" ToolTip="{Binding BaseFolder}"/>
+            </DockPanel>
+        </DataTemplate>
+        <s:Double x:Key="RowHeight" xmlns:s="clr-namespace:System;assembly=mscorlib">38</s:Double>
+        <DataTemplate x:Key="NameOnly">
+            <DockPanel>
+                <Image Width="16" Height="16" Margin="0,0,9,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <c:MiddleEllipsisText VerticalAlignment="Center" FontSize="14" Text="{Binding Name}" ToolTip="{Binding FullTip}"/>
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="NameAndLocation">
+            <DockPanel ToolTip="{Binding FullTip}" Background="Transparent">
+                <Image Width="16" Height="16" Margin="0,0,9,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <c:MiddleEllipsisText DockPanel.Dock="Top" FontSize="14" Text="{Binding Name}"/>
+                <c:MiddleEllipsisText FontSize="12" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Location}"/>
+            </DockPanel>
+        </DataTemplate>
         <Style x:Key="Field" TargetType="Border">
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="BorderThickness" Value="1"/>
@@ -87,47 +127,64 @@
                 <Button x:Name="MinimizeButton" DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Content="&#xE921;" AutomationProperties.Name="Minimize" Click="OnMinimize"/>
                 <ToggleButton x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,6,0" Content="&#xE713;" ToolTip="Settings"
                               AutomationProperties.Name="Settings" WindowChrome.IsHitTestVisibleInChrome="True"/>
-                <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" HorizontalOffset="-266" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
+                <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" HorizontalOffset="-398" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
                        IsOpen="{Binding IsChecked, ElementName=SettingsButton}">
-                    <Border Width="320" Margin="8" Padding="16" CornerRadius="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    <Border Width="452" Margin="8" CornerRadius="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                             TextElement.Foreground="{DynamicResource Text}" TextElement.FontFamily="{StaticResource UiFont}">
                         <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.2"/></Border.Effect>
-                        <StackPanel KeyboardNavigation.TabNavigation="Cycle">
-                            <StackPanel.Resources><Style x:Key="Group" TargetType="TextBlock"><Setter Property="Margin" Value="0,18,0,0"/><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Secondary}"/></Style></StackPanel.Resources>
-                            <TextBlock FontSize="12" Foreground="{DynamicResource Secondary}" Text="Theme"/>
-                            <UniformGrid Margin="0,6,0,0" Rows="1">
+                        <ScrollViewer MaxHeight="600" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel x:Name="SettingsContent" Margin="18,16,18,12" KeyboardNavigation.TabNavigation="Cycle">
+                            <StackPanel.Resources>
+                                <Style x:Key="Group" TargetType="TextBlock"><Setter Property="Margin" Value="0,16,0,8"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+                            </StackPanel.Resources>
+                            <TextBlock Style="{StaticResource Group}" Margin="0,0,0,6" Text="Appearance"/>
+                            <UniformGrid Rows="1">
                                 <RadioButton x:Name="ThemeSystem" Style="{StaticResource Segment}" GroupName="Theme" Content="System" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.System}}"/>
                                 <RadioButton x:Name="ThemeLight" Style="{StaticResource Segment}" GroupName="Theme" Content="Light" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.Light}}"/>
                                 <RadioButton x:Name="ThemeDark" Style="{StaticResource Segment}" GroupName="Theme" Content="Dark" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.Dark}}"/>
                             </UniformGrid>
-                            <TextBlock Style="{StaticResource Group}" Text="Input"/>
-                            <CheckBox Margin="0,8,0,0" Content="Check pasted paths automatically" IsChecked="{Binding CheckAfterPaste}"/>
-                            <CheckBox Margin="0,10,0,0" Content="Collapse the input after checking" IsChecked="{Binding CollapseAfterCheck}"/>
-                            <TextBlock Style="{StaticResource Group}" Text="Columns"/>
-                            <WrapPanel Margin="0,8,0,0">
+                            <TextBlock Style="{StaticResource Group}" Text="Input and checking"/>
+                            <CheckBox Content="Check pasted paths automatically" IsChecked="{Binding CheckAfterPaste}"/>
+                            <CheckBox Margin="0,8,0,0" Content="Collapse the input after checking" IsChecked="{Binding CollapseAfterCheck}"/>
+                            <TextBlock Style="{StaticResource Group}" Text="Results"/>
+                            <WrapPanel>
+                                <TextBlock Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="Columns"/>
                                 <CheckBox Margin="0,0,18,0" Content="Location" IsChecked="{Binding ShowLocation}"/>
                                 <CheckBox Margin="0,0,18,0" Content="Size" IsChecked="{Binding ShowSize}"/>
                                 <CheckBox Content="Modified" IsChecked="{Binding ShowModified}"/>
                             </WrapPanel>
-                            <TextBlock Style="{StaticResource Group}" Text="Copy and move destinations"/>
-                            <DockPanel Margin="0,4,0,0">
-                                <Button x:Name="ClearDestinationsButton" DockPanel.Dock="Right" Height="26" Margin="8,0,-6,0" Padding="6,0" Content="Clear" Foreground="{DynamicResource AccentText}" ToolTip="Forget recent destinations" Command="{Binding ClearDestinations}" IsEnabled="{Binding HasDestinations}"/>
-                                <CheckBox VerticalAlignment="Center" Content="Remember after closing" IsChecked="{Binding RememberDestinations}"/>
+                            <TextBlock Style="{StaticResource Group}" Margin="0,16,0,4" Text="Clipboard and destinations"/>
+                            <DockPanel>
+                                <Button x:Name="ClearDestinationsButton" DockPanel.Dock="Right" Height="26" Margin="8,0,-6,0" Padding="6,0" Content="Clear" Foreground="{DynamicResource AccentText}" ToolTip="Forget recent destinations" AutomationProperties.Name="Clear recent destinations" Command="{Binding ClearDestinations}" IsEnabled="{Binding HasDestinations}"/>
+                                <CheckBox VerticalAlignment="Center" Content="Remember recent destination folders after closing" IsChecked="{Binding RememberDestinations}"/>
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Group}" Text="Global shortcut"/>
-                            <DockPanel Margin="0,4,0,0">
-                                <Border DockPanel.Dock="Right" Style="{StaticResource Field}" CornerRadius="6" Height="28" Width="112" Margin="8,0,0,0">
+                            <TextBlock Style="{StaticResource Group}" Margin="0,16,0,4" Text="Keyboard shortcuts"/>
+                            <DockPanel Margin="0,0,0,6">
+                                <Border DockPanel.Dock="Right" Style="{StaticResource Field}" CornerRadius="6" Height="28" Width="124" Margin="8,0,0,0">
                                     <TextBox x:Name="ShortcutBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="12" Text="{Binding Shortcut, Mode=OneWay}" ToolTip="Click, then press the keys to use" AutomationProperties.Name="Shortcut keys" PreviewKeyDown="OnShortcutKeyDown"/>
                                 </Border>
-                                <CheckBox x:Name="ShortcutToggle" VerticalAlignment="Center" Content="Bring Pathly to front" IsChecked="{Binding ShortcutEnabled}"/>
+                                <CheckBox x:Name="ShortcutToggle" VerticalAlignment="Center" Content="Bring Pathly to front from any app" IsChecked="{Binding ShortcutEnabled}"/>
                             </DockPanel>
-                            <TextBlock x:Name="ShortcutProblem" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Error}" Text="{Binding ShortcutProblem}" Visibility="{Binding ShortcutProblem, Converter={StaticResource ShowWhen}}"/>
-                            <Border Height="1" Margin="0,16,0,8" Background="{DynamicResource Line}"/>
+                            <TextBlock x:Name="ShortcutProblem" Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Error}" Text="{Binding ShortcutProblem}" Visibility="{Binding ShortcutProblem, Converter={StaticResource ShowWhen}}"/>
+                            <UniformGrid Columns="2" Margin="0,0,-14,0" TextElement.FontSize="12">
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Enter"/><TextBlock Text="Open"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Ctrl+C"/><TextBlock Text="Copy files"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Ctrl+X"/><TextBlock Text="Cut files"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Ctrl+Shift+C"/><TextBlock Text="Copy paths"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Alt+Enter"/><TextBlock Text="Details"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Del"/><TextBlock Text="Recycle Bin"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Ctrl+Z"/><TextBlock Text="Undo list change"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="F5"/><TextBlock Text="Recheck all"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Ctrl+L"/><TextBlock Text="Edit list"/></DockPanel>
+                                        <DockPanel Margin="0,2,14,2"><TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}" Text="Ctrl+F"/><TextBlock Text="Search"/></DockPanel>
+                            </UniformGrid>
+                            <Border Height="1" Margin="0,12,0,6" Background="{DynamicResource Line}"/>
                             <DockPanel>
-                                <Button x:Name="ResetButton" DockPanel.Dock="Right" Margin="8,0,-6,0" Height="26" Padding="6,0" Content="Reset" ToolTip="Restore the default preferences" Foreground="{DynamicResource AccentText}" Command="{Binding ResetPreferences}"/>
+                                <Button x:Name="ResetButton" DockPanel.Dock="Right" Margin="8,0,-6,0" Height="26" Padding="6,0" Content="Reset preferences" ToolTip="Restore the default preferences" Foreground="{DynamicResource AccentText}" Command="{Binding ResetPreferences}"/>
                                 <TextBlock x:Name="AboutText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}"/>
                             </DockPanel>
                         </StackPanel>
+                        </ScrollViewer>
                     </Border>
                 </Popup>
             </DockPanel>
@@ -167,7 +224,7 @@
                                 </Button.Style>
                             </Button>
                             <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="Browse…" ToolTip="Choose files or folders to check" Click="OnBrowse"/>
-                            <Button x:Name="ClearButton" DockPanel.Dock="Right" Content="Clear" ToolTip="Clear the input and the list. Files aren’t touched." Command="{Binding Clear}" Visibility="{Binding InputText, Converter={StaticResource ShowWhen}}"/>
+                            <Button x:Name="ClearButton" DockPanel.Dock="Right" Content="Clear" ToolTip="Clear the input and the list. Files aren’t touched, and you can undo it." Command="{Binding Clear}" Visibility="{Binding InputText, Converter={StaticResource ShowWhen}}"/>
                             <Button x:Name="CollapseButton" DockPanel.Dock="Right" Content="Collapse" ToolTip="Hide the input (Esc)" Command="{Binding CollapseInput}" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}"/>
                             <TextBlock x:Name="InputHint" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding InputHint}" AutomationProperties.LiveSetting="Polite"/>
                         </DockPanel>
@@ -179,6 +236,7 @@
                         </Grid>
                     </DockPanel>
                 </Border>
+                <ContentControl Margin="0,6,0,0" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource BaseRow}" Visibility="{Binding HasBase, Converter={StaticResource ShowWhen}}"/>
                 <TextBlock Margin="2,12,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Text="Enter to check  ·  Shift+Enter for a new line  ·  or drop files and folders anywhere in this window"
                            Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}"/>
             </StackPanel>
@@ -200,6 +258,7 @@
 
             <!-- Filters and search -->
             <DockPanel Grid.Row="2" Margin="16,8,16,8" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
+                <ContentControl DockPanel.Dock="Top" Margin="0,-4,0,6" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource BaseRow}" Visibility="{Binding HasCollapsedBase, Converter={StaticResource ShowWhen}}"/>
                 <DockPanel x:Name="SearchRow" DockPanel.Dock="Right">
                     <Button x:Name="ListMenuButton" DockPanel.Dock="Right" Margin="4,0,-4,0" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="List actions, import and export" AutomationProperties.Name="List actions" Click="OnListMenu"/>
                     <Border x:Name="SearchFrame" Width="200" Height="30" CornerRadius="6" Style="{StaticResource Field}">
@@ -220,7 +279,7 @@
                             <DataTemplate.Triggers>
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions><Condition Binding="{Binding Count}" Value="0"/><Condition Binding="{Binding IsActive}" Value="False"/></MultiDataTrigger.Conditions>
-                                    <Setter TargetName="Pill" Property="Opacity" Value="0.55"/>
+                                    <Setter TargetName="Pill" Property="Opacity" Value="0.7"/>
                                 </MultiDataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -243,21 +302,13 @@
                                         <DataTemplate><CheckBox Margin="4,0,0,0" Focusable="False" AutomationProperties.Name="{Binding Name}" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListViewItem}}"/></DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn x:Name="NameColumn">
+                                <GridViewColumn x:Name="NameColumn" CellTemplate="{StaticResource NameOnly}">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Name}" Content="Name"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <DockPanel>
-                                                <Image Width="16" Height="16" Margin="0,0,9,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                <c:MiddleEllipsisText VerticalAlignment="Center" FontSize="14" Text="{Binding Name}" ToolTip="{Binding FullText}"/>
-                                            </DockPanel>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="LocationColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Location}" Content="Location"/></GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
-                                        <DataTemplate><c:MiddleEllipsisText FontSize="12.5" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Location}" ToolTip="{Binding FullText}"/></DataTemplate>
+                                        <DataTemplate><c:MiddleEllipsisText FontSize="13" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Location}" ToolTip="{Binding FullTip}"/></DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="StatusColumn">
@@ -276,7 +327,7 @@
                                                     </Style>
                                                 </StackPanel.Style>
                                                 <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="{Binding StatusGlyph}"/>
-                                                <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" FontSize="12.5" Text="{Binding StatusText}">
+                                                <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" FontSize="13" Text="{Binding StatusLabel}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Tone}" Value="Success"><Setter Property="Foreground" Value="{DynamicResource Secondary}"/></DataTrigger></Style.Triggers></Style>
                                                     </TextBlock.Style>
@@ -287,16 +338,19 @@
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="SizeColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Size}" Content="Size" HorizontalContentAlignment="Right"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Margin="0,0,6,0" TextAlignment="Right" FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Margin="0,0,6,0" TextAlignment="Right" FontSize="13" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="ModifiedColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Modified}" Content="Modified"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock TextTrimming="CharacterEllipsis" FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding ModifiedText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock TextTrimming="CharacterEllipsis" FontSize="13" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding ModifiedText}"/></DataTemplate></GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                             </GridView>
                         </ListView.View>
                     </c:ResultsList>
                     <ProgressBar VerticalAlignment="Top" Margin="8,0" Value="{Binding CheckPercent, Mode=OneWay}" Visibility="{Binding IsChecking, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Checking progress"/>
+                    <Border x:Name="DragHint" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12" Padding="14,8" CornerRadius="8" Background="{DynamicResource Accent}">
+                        <TextBlock x:Name="DragHintText" Foreground="White" FontWeight="SemiBold"/>
+                    </Border>
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasVisibleResults, Converter={StaticResource ShowWhen}, ConverterParameter=not}">
                         <TextBlock HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="Nothing matches this filter or search."/>
                         <Button x:Name="ClearFiltersButton" Margin="0,8,0,0" HorizontalAlignment="Center" Content="Show everything" Foreground="{DynamicResource AccentText}" Command="{Binding ClearFilters}"/>
@@ -353,10 +407,10 @@
                     <c:ActionButton x:Name="DeleteButton" DockPanel.Dock="Right" Glyph="&#xE74D;" Label="{Binding DeleteLabel}" ShowLabel="{Binding ShowLabels}" Foreground="{DynamicResource Error}" ToolTip="Move the files to the Recycle Bin (Del)" Command="{Binding Delete}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}"/>
                     <Border DockPanel.Dock="Right" Width="1" Margin="8,15" Background="{DynamicResource Line}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}">
-                        <c:ActionButton x:Name="CopyButton" Glyph="&#xE8C8;" Label="{Binding CopyLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files, ready to paste in Explorer (Ctrl+C)" Command="{Binding CopyFiles}"/>
+                        <c:ActionButton x:Name="CopyButton" Glyph="&#xE8C8;" Label="{Binding CopyLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files, ready to paste in Explorer (Ctrl+C). You can also drag them out." Command="{Binding CopyFiles}"/>
                         <c:ActionButton x:Name="CutButton" Glyph="&#xE8C6;" Label="{Binding CutLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Cut the files, ready to paste in Explorer (Ctrl+X)" Command="{Binding CutFiles}"/>
-                        <c:ActionButton x:Name="CopyToButton" Glyph="&#xF413;" Label="{Binding CopyToLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files to a folder you choose" Click="OnCopyTo"/>
-                        <c:ActionButton x:Name="MoveToButton" Glyph="&#xE8DE;" Label="{Binding MoveToLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Move the files to a folder you choose" Click="OnMoveTo"/>
+                        <c:ActionButton x:Name="CopyToButton" Glyph="&#xF413;" Label="{Binding CopyToLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files to a folder you choose" Command="{Binding CopyTo}"/>
+                        <c:ActionButton x:Name="MoveToButton" Glyph="&#xE8DE;" Label="{Binding MoveToLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Move the files to a folder you choose" Command="{Binding MoveTo}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasOnline, Converter={StaticResource ShowWhen}}">
                         <c:ActionButton x:Name="DownloadButton" Glyph="&#xE896;" Label="{Binding DownloadLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Download the online files to a folder you choose" Command="{Binding Download}"/>
@@ -366,7 +420,7 @@
                         <c:ActionButton x:Name="LocateButton" Glyph="&#xE721;" Label="{Binding LocateLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Search folders you choose for files with these names" Command="{Binding LocateSelected}" Visibility="{Binding HasMissing, Converter={StaticResource ShowWhen}}"/>
                         <c:ActionButton x:Name="CopyPathsButton" Glyph="&#xE71B;" Label="Copy paths" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the full paths as text (Ctrl+Shift+C)" Command="{Binding CopyPaths}"/>
                         <c:ActionButton Glyph="&#xE72C;" Label="Recheck" ShowLabel="{Binding ShowLabels}" ToolTip="Check these entries again" Command="{Binding RecheckSelected}"/>
-                        <c:ActionButton x:Name="RemoveButton" Glyph="&#xE738;" Label="Remove from list" ShowLabel="{Binding ShowLabels}" ToolTip="Remove these entries from the list. Files aren’t touched." Command="{Binding RemoveSelected}"/>
+                        <c:ActionButton x:Name="RemoveButton" Glyph="&#xE738;" Label="Remove from list" ShowLabel="{Binding ShowLabels}" ToolTip="Remove these entries from the list. Files aren’t touched, and you can undo it." Command="{Binding RemoveSelected}"/>
                     </StackPanel>
                     <c:ActionButton x:Name="MoreButton" Glyph="&#xE712;" Label="More actions" ShowLabel="False" ToolTip="More actions" Click="OnRowMenu"/>
                 </DockPanel>

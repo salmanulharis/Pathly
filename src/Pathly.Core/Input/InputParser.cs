@@ -22,14 +22,15 @@ public static partial class InputParser
     [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9+.\-]+://")]
     private static partial Regex AnyScheme();
 
-    public static ParseResult Parse(string? text)
+    /// <param name="baseFolder">Absolute folder that relative paths start from. Without one they are reported, never guessed.</param>
+    public static ParseResult Parse(string? text, string? baseFolder = null)
     {
         var entries = new List<PathEntry>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var duplicates = 0;
         foreach (var token in Tokenize(text))
         {
-            var entry = ParseEntry(token);
+            var entry = ParseEntry(token, baseFolder);
             if (seen.Add(entry.Key)) entries.Add(entry);
             else duplicates++;
         }
@@ -38,12 +39,12 @@ public static partial class InputParser
 
     /// <summary>Rewrites the tokens of <paramref name="text"/>: the callback gets each entry's key and returns
     /// null to drop it, or the text to keep. Used to keep the input box in step with removed or moved results.</summary>
-    public static string Rewrite(string text, Func<PathEntry, string?> map)
+    public static string Rewrite(string text, Func<PathEntry, string?> map, string? baseFolder = null)
     {
         var sb = new StringBuilder(text.Length);
         foreach (var token in Tokenize(text))
         {
-            var mapped = map(ParseEntry(token));
+            var mapped = map(ParseEntry(token, baseFolder));
             if (mapped is null) continue;
             if (sb.Length > 0) sb.Append(Environment.NewLine);
             sb.Append(mapped);
@@ -65,13 +66,13 @@ public static partial class InputParser
         }
     }
 
-    public static PathEntry ParseEntry(string raw)
+    public static PathEntry ParseEntry(string raw, string? baseFolder = null)
     {
         var text = Clean(raw);
         if (StartsWith(text, "http://") || StartsWith(text, "https://")) return ParseUrl(text);
         if (StartsWith(text, "file:")) return ParseFileUri(text);
         if (AnyScheme().IsMatch(text)) return Invalid(text, "This link type isn’t supported. Use http, https or file.");
-        return ParsePath(text, ExpandVariables(text));
+        return ParsePath(text, ExpandVariables(text), baseFolder);
     }
 
     private static string Clean(string s)
@@ -124,7 +125,7 @@ public static partial class InputParser
         return expanded != text && LooksRooted(text) && !text.StartsWith('%') && expanded.IndexOf(':', 2) >= 0 ? text : expanded;
     }
 
-    private static PathEntry ParsePath(string original, string path)
+    private static PathEntry ParsePath(string original, string path, string? baseFolder = null)
     {
         path = path.Replace('/', '\\');
         if (StartsWith(path, @"\\?\UNC\")) path = @"\\" + path[8..];
@@ -148,9 +149,21 @@ public static partial class InputParser
         }
         else
         {
-            return Invalid(original, path.StartsWith('%')
-                ? "This environment variable isn’t defined."
-                : "Use a full path, such as C:\\Folder\\file.txt.");
+            if (path.StartsWith('%')) return Invalid(original, "This environment variable isn’t defined.");
+            if (path.StartsWith('\\')) return Invalid(original, "This path has no drive. Use a full path, such as C:\\Folder\\file.txt.");
+            if (baseFolder is null)
+            {
+                var looksRelative = path.Contains('\\') || Path.HasExtension(path);
+                return Invalid(original, looksRelative ? "This is a relative path. Set a base folder to check it." : "Use a full path, such as C:\\Folder\\file.txt.") with { NeedsBase = looksRelative };
+            }
+            if (path.AsSpan().IndexOfAny(IllegalPathChars) >= 0) return Invalid(original, "This path contains characters Windows doesn’t allow.");
+            var resolved = ParsePath(original, Path.Combine(baseFolder, path));
+            var inside = Path.TrimEndingDirectorySeparator(baseFolder) + (baseFolder.EndsWith('\\') && baseFolder.Length <= 3 ? "" : "\\");
+            return resolved.Kind == EntryKind.Invalid ? resolved : resolved with
+            {
+                IsRelative = true,
+                IsOutsideBase = !StartsWith(resolved.Value, inside) && !resolved.Value.Equals(Path.TrimEndingDirectorySeparator(baseFolder), StringComparison.OrdinalIgnoreCase),
+            };
         }
 
         var rest = path.AsSpan(rootLength);

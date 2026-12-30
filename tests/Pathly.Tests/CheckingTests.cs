@@ -165,7 +165,7 @@ public class UnreachableServerTests(ITestOutputHelper output)
         var local = Enumerable.Range(0, 200).Select(i => t.File($"f{i}.txt")).ToList();
         // 192.0.2.0/24 and 198.51.100.0/24 are reserved for documentation and never answer.
         var remote = Enumerable.Range(0, 100).Select(i => $@"\\192.0.2.{i % 4 + 1}\share\f{i}.txt").ToList();
-        var entries = remote.Concat(local).Select(Core.Input.InputParser.ParseEntry).ToList();
+        var entries = remote.Concat(local).Select(line => Core.Input.InputParser.ParseEntry(line)).ToList();
         var results = new CheckResult?[entries.Count];
         var clock = Stopwatch.StartNew();
         long localDone = 0;

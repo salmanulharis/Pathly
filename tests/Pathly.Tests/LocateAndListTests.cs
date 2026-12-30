@@ -7,6 +7,7 @@ using Pathly.Core.Operations;
 
 namespace Pathly.Tests;
 
+[Collection("Locate")]
 public class LocateAndListTests
 {
     private static async Task<(List<string> Found, LocateSummary Summary)> Search(string[] names, params string[] roots)
@@ -25,7 +26,7 @@ public class LocateAndListTests
         // The second root is inside the first and must not produce duplicates.
         var (found, summary) = await Search(["report.pdf", "日本 語.txt", "nowhere.txt"], t.Root, t.At("y"));
         Assert.Equal(new[] { a, b, c }.Order(), found);
-        Assert.Equal((6, 0, 0), (summary.Folders, summary.Unreadable, summary.Capped));
+        Assert.Equal((6, 0, 0, 0), (summary.Folders, summary.Unreadable, summary.Links, summary.Totals.Count));
     }
 
     [Fact]
@@ -39,7 +40,7 @@ public class LocateAndListTests
             Process.Start(new ProcessStartInfo("cmd", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true })!.WaitForExit();
         var (found, summary) = await Search(["a.txt"], t.Root);
         Assert.Equal([file], found);
-        Assert.Equal(2, summary.Folders);
+        Assert.Equal((2, 2), (summary.Folders, summary.Links));
     }
 
     [Fact]
@@ -69,7 +70,7 @@ public class LocateAndListTests
         using var t = new TempFolder();
         for (var i = 0; i < MissingFileLocator.MaxMatchesPerName + 5; i++) t.File($@"{i}\index.html");
         var (found, summary) = await Search(["index.html"], t.Root);
-        Assert.Equal((MissingFileLocator.MaxMatchesPerName, 1), (found.Count, summary.Capped));
+        Assert.Equal((MissingFileLocator.MaxMatchesPerName, MissingFileLocator.MaxMatchesPerName + 5), (found.Count, summary.Totals["INDEX.html"]));
         using var cts = new CancellationTokenSource();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MissingFileLocator.SearchAsync(["index.html"], [t.Root], _ => cts.Cancel(), null, cts.Token));
     }
@@ -92,7 +93,7 @@ public class LocateAndListTests
     {
         using var t = new TempFolder();
         string[] lines = [@"C:\Files\ä, b.txt", "https://user:secret@example.com/a%20b.zip?sig=abc#frag", "https://example.com/plain.zip", @"\\server\share\日本.txt"];
-        var entries = lines.Select(InputParser.ParseEntry).ToList();
+        var entries = lines.Select(l => InputParser.ParseEntry(l)).ToList();
         Assert.Equal(1, entries.Count(ListFiles.HasPrivateParts));
 
         var text = ListFiles.ToText(entries, includePrivate: false);

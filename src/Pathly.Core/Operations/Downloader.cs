@@ -22,15 +22,16 @@ public sealed class Downloader(HttpClient client, TimeSpan? stallTimeout = null)
                 progress?.Invoke(new OperationProgress(Interlocked.Add(ref received, bytes), expected, Volatile.Read(ref finished), plan.Items.Count, item.TargetName));
             results[i] = ct.IsCancellationRequested
                 ? new ItemOutcome(item.Source.Path, OutcomeState.Cancelled, "Cancelled.")
-                : await DownloadOneAsync(item, plan.Destination, Report, ct).ConfigureAwait(false);
+                : await DownloadOneAsync(item, plan, Report, ct).ConfigureAwait(false);
             Interlocked.Increment(ref finished);
             Report(0);
         }).ConfigureAwait(false);
         return [.. plan.Settled, .. results];
     }
 
-    private async Task<ItemOutcome> DownloadOneAsync(PlannedTransfer item, string folder, Action<int> report, CancellationToken ct)
+    private async Task<ItemOutcome> DownloadOneAsync(PlannedTransfer item, TransferPlan plan, Action<int> report, CancellationToken ct)
     {
+        var folder = plan.Destination;
         ItemOutcome Fail(string? message) => new(item.Source.Path, OutcomeState.Failed, message);
         // Written under a temporary name so an interrupted download can never look complete. Only a file this call created is ever removed.
         var ownsPartial = false;
@@ -45,6 +46,7 @@ public sealed class Downloader(HttpClient client, TimeSpan? stallTimeout = null)
             // The whole file was requested. "Partial content", "accepted" or "no content" is not the whole file.
             if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.NonAuthoritativeInformation))
                 return Fail($"The server didn’t send the complete file (HTTP {(int)response.StatusCode}).");
+            if (plan.WhyNotInto(folder) is { } moved) return Fail(moved);
             var expected = response.Content.Headers.ContentLength;
             var framed = expected is not null || response.Headers.TransferEncodingChunked == true || response.Version.Major >= 2;
             long received = 0;
@@ -69,6 +71,7 @@ public sealed class Downloader(HttpClient client, TimeSpan? stallTimeout = null)
             if (!framed) notes.Add("The server gave no size, so it couldn’t be confirmed that the file is complete.");
             if (!MarkAsDownloaded(partial)) notes.Add("This drive can’t store the “downloaded from the internet” mark.");
             ct.ThrowIfCancellationRequested(); // last chance: nothing is published after a cancel
+            if (plan.WhyNotInto(folder) is { } movedSince) return Fail(movedSince);
             var target = Publish(partial, folder, item, notes);
             return new ItemOutcome(item.Source.Path, OutcomeState.Succeeded, notes.Count == 0 ? null : string.Join(" ", notes), target);
         }
@@ -88,7 +91,7 @@ public sealed class Downloader(HttpClient client, TimeSpan? stallTimeout = null)
     private static string Publish(string partial, string folder, PlannedTransfer item, List<string> notes)
     {
         var target = Path.Combine(folder, item.TargetName);
-        if (item.Replace && ShellFileOperations.HasChanged(item)) notes.Add("The existing file changed after you were asked, so both were kept.");
+        if (item.Replace && ShellFileOperations.WhyNotReplace(item) is not null) notes.Add("The existing file changed after you were asked, so both were kept.");
         else if (item.Replace)
         {
             File.Move(partial, target, overwrite: true);
