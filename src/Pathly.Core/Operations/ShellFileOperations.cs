@@ -11,37 +11,106 @@ public static class ShellFileOperations
         FileOperationFlags.NoErrorUi | FileOperationFlags.NoConfirmMkDir | FileOperationFlags.AllowUndo |
         FileOperationFlags.AddUndoRecord | FileOperationFlags.NoConnectedElements;
 
-    public static Task<List<ItemOutcome>> TransferAsync(TransferPlan plan, Action<OperationProgress>? progress, CancellationToken ct) =>
+    public static Task<TransferResult> TransferAsync(TransferPlan plan, Action<OperationProgress>? progress, CancellationToken ct) =>
         StaRunner.RunAsync(() =>
         {
-            var outcomes = new List<ItemOutcome>(plan.Settled);
+            var steps = new Dictionary<string, ItemOutcome>(StringComparer.OrdinalIgnoreCase);
             // Items without approval to replace run under rename-on-collision: if something appears at the
             // destination after planning, the worst case is an extra copy, never an overwrite.
-            var groups = new[]
-            {
-                (Items: plan.Items.Where(i => !i.Replace).ToList(), Flags: Common | FileOperationFlags.RenameOnCollision),
-                (Items: plan.Items.Where(i => i.Replace).ToList(), Flags: Common | FileOperationFlags.NoConfirmation),
-            };
-            var finished = 0;
-            foreach (var (items, flags) in groups)
-            {
-                if (items.Count == 0) continue;
-                var baseline = finished;
-                var monitor = new Monitor(items.Select(i => i.Source.Path), ct,
-                    p => progress?.Invoke(p with { ItemsDone = baseline + p.ItemsDone, ItemsTotal = plan.Items.Count }), forbidPermanentDelete: false);
-                if (!ct.IsCancellationRequested) Perform(flags, monitor, (operation, path) =>
-                {
-                    var item = items.First(i => ReferenceEquals(i.Source.Path, path));
-                    var destination = Item(plan.Destination);
-                    var name = item.TargetName == item.Source.Name ? null : item.TargetName;
-                    if (plan.Kind == TransferKind.Move) operation.MoveItem(Item(path), destination, name, IntPtr.Zero);
-                    else operation.CopyItem(Item(path), destination, name, IntPtr.Zero);
-                });
-                outcomes.AddRange(items.Select(i => monitor.OutcomeFor(i.Source.Path, Path.Combine(plan.Destination, i.TargetName))));
-                finished += items.Count;
-            }
-            return outcomes;
+            RunSteps(plan, plan.Items.Where(i => !i.Replace).ToList(), Common | FileOperationFlags.RenameOnCollision, steps, progress, ct);
+            RunSteps(plan, plan.Items.Where(i => i.Replace).ToList(), Common | FileOperationFlags.NoConfirmation, steps, progress, ct);
+            return Collect(plan, steps, ct);
         });
+
+    private static void RunSteps(TransferPlan plan, List<PlannedTransfer> queue, FileOperationFlags flags,
+        Dictionary<string, ItemOutcome> outcomes, Action<OperationProgress>? progress, CancellationToken ct)
+    {
+        var bySource = queue.ToDictionary(i => i.Source.Path, StringComparer.OrdinalIgnoreCase);
+        var folders = new Dictionary<string, IShellItem>(StringComparer.OrdinalIgnoreCase);
+        while (queue.Count > 0)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                foreach (var item in queue) outcomes[item.Source.Path] = Cancelled(item.Source.Path);
+                return;
+            }
+            var done = outcomes.Count;
+            var monitor = new Monitor(queue.Select(i => i.Source.Path), ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = plan.Items.Count }))
+            {
+                // Looked at again immediately before each replacement, not just when the user was asked.
+                Refuse = path => bySource[path] is { Replace: true } item && HasChanged(item) ? "The existing file changed after you were asked, so it was not replaced." : null,
+            };
+            Perform(flags, monitor, (operation, path) =>
+            {
+                var item = bySource[path];
+                if (!folders.TryGetValue(item.TargetFolder, out var folder)) folders[item.TargetFolder] = folder = Item(item.TargetFolder);
+                var name = item.TargetName == item.Source.Name ? null : item.TargetName;
+                if (plan.Kind == TransferKind.Move) operation.MoveItem(Item(path), folder, name, IntPtr.Zero);
+                else operation.CopyItem(Item(path), folder, name, IntPtr.Zero);
+            });
+            queue = Settle(queue, i => i.Source.Path, monitor, item => outcomes[item.Source.Path] = monitor.OutcomeFor(item.Source.Path, item.TargetPath));
+        }
+    }
+
+    /// <summary>A refusal aborts the rest of a batch, so record what was attempted and return what still has to run.</summary>
+    private static List<T> Settle<T>(List<T> queue, Func<T, string> path, Monitor monitor, Action<T> record)
+    {
+        var attempted = monitor.HasRefusals ? queue.Where(i => monitor.WasAttempted(path(i))).ToList() : queue;
+        if (attempted.Count == 0) attempted = queue; // never loop without progress
+        attempted.ForEach(record);
+        if (attempted.Count == queue.Count) return [];
+        var settled = attempted.Select(path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return queue.Where(i => !settled.Contains(path(i))).ToList();
+    }
+
+    internal static bool HasChanged(PlannedTransfer item)
+    {
+        var now = FileSystemProbe.Probe(item.TargetPath);
+        if (now.Status == Availability.Missing) return false; // gone: nothing left to protect
+        return now.Status != Availability.Found || now.Size != item.Conflict!.ExistingSize || now.Modified != item.Conflict.ExistingModified;
+    }
+
+    /// <summary>Turns step results into one outcome per selected item, and tidies up folders emptied by a merge.</summary>
+    private static TransferResult Collect(TransferPlan plan, Dictionary<string, ItemOutcome> steps, CancellationToken ct)
+    {
+        var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var isMove = plan.Kind == TransferKind.Move;
+        if (isMove)
+        {
+            foreach (var step in steps.Values)
+                if (step is { State: OutcomeState.Succeeded, ResultPath: not null }) moved[step.Source] = step.ResultPath;
+            if (!ct.IsCancellationRequested)
+                foreach (var merge in Enumerable.Reverse(plan.Merges))
+                {
+                    // Not recursive, so a folder that still holds anything stays.
+                    try { Directory.Delete(merge.Source); moved[merge.Source] = merge.Target; }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                }
+        }
+
+        var outcomes = new List<ItemOutcome>(plan.Settled);
+        var mergeRoots = plan.Merges.DistinctBy(m => m.Root, StringComparer.OrdinalIgnoreCase).ToDictionary(m => m.Root, m => m.Target, StringComparer.OrdinalIgnoreCase);
+        outcomes.AddRange(plan.Items.Where(i => !mergeRoots.ContainsKey(i.Root)).Select(i => steps[i.Source.Path]));
+        var inside = plan.Items.Where(i => mergeRoots.ContainsKey(i.Root)).Select(i => (i.Root, Outcome: steps[i.Source.Path]))
+            .Concat(plan.SettledInside).ToLookup(x => x.Root, x => x.Outcome, StringComparer.OrdinalIgnoreCase);
+        foreach (var (root, target) in mergeRoots)
+        {
+            var results = inside[root].ToList();
+            int Count(OutcomeState state) => results.Count(r => r.State == state);
+            int failed = Count(OutcomeState.Failed), cancelled = Count(OutcomeState.Cancelled), skipped = Count(OutcomeState.Skipped);
+            if (failed > 0)
+            {
+                var first = results.First(r => r.State == OutcomeState.Failed);
+                outcomes.Add(new(root, OutcomeState.Failed, $"{failed} of {results.Count} items inside failed. {Path.GetFileName(first.Source)}: {first.Message}", target));
+            }
+            else if (cancelled > 0 || (ct.IsCancellationRequested && results.Count == 0)) outcomes.Add(new(root, OutcomeState.Cancelled, $"Cancelled part-way: {cancelled} of {results.Count} items inside were not {(isMove ? "moved" : "copied")}."));
+            else outcomes.Add(new(root, OutcomeState.Succeeded, skipped > 0 ? $"{skipped} file{(skipped == 1 ? "" : "s")} inside skipped." : null, target)
+            {
+                Incomplete = isMove && Directory.Exists(root),
+            });
+        }
+        return new TransferResult(outcomes, moved);
+    }
 
     public static Task<List<ItemOutcome>> RecycleAsync(IEnumerable<string> paths, Action<OperationProgress>? progress, CancellationToken ct) =>
         StaRunner.RunAsync(() =>
@@ -69,23 +138,21 @@ public static class ShellFileOperations
             {
                 if (ct.IsCancellationRequested) { outcomes.AddRange(queue.Select(Cancelled)); break; }
                 var done = total - queue.Count;
-                var monitor = new Monitor(queue, ct,
-                    p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = total }), forbidPermanentDelete: true);
-                Perform(Common | FileOperationFlags.NoConfirmation | FileOperationFlags.RecycleOnDelete, monitor,
+                var monitor = new Monitor(queue, ct, p => progress?.Invoke(p with { ItemsDone = done + p.ItemsDone, ItemsTotal = total }));
+                Perform(Common | FileOperationFlags.NoConfirmation | FileOperationFlags.RecycleOnDelete | FileOperationFlags.WantNukeWarning, monitor,
                     (operation, path) => operation.DeleteItem(Item(path), IntPtr.Zero));
 
-                // A veto aborts the rest of the batch, so settle what was attempted and run the remainder again.
-                var attempted = queue.Where(monitor.WasAttempted).ToList();
-                if (attempted.Count == 0 || !monitor.Vetoed) attempted = queue.ToList();
-                outcomes.AddRange(attempted.Select(p => monitor.OutcomeFor(p, null)));
-                queue = queue.Except(attempted).ToList();
+                queue = Settle(queue, p => p, monitor, path => outcomes.Add(monitor.RecycleOutcomeFor(path)));
             }
 
+            var parents = outcomes.ToDictionary(o => o.Source, StringComparer.OrdinalIgnoreCase);
             foreach (var child in covered)
             {
-                var parent = outcomes.First(o => PathRelations.IsInside(child, o.Source));
+                var folder = Path.GetDirectoryName(child);
+                while (!parents.ContainsKey(folder!)) folder = Path.GetDirectoryName(folder);
+                var parent = parents[folder!];
                 outcomes.Add(parent.State == OutcomeState.Succeeded
-                    ? new ItemOutcome(child, OutcomeState.Skipped, "Deleted with its selected parent folder.")
+                    ? new ItemOutcome(child, OutcomeState.Skipped, "Deleted with its selected parent folder.") { Reason = SkipReason.WithParent }
                     : parent with { Source = child, ResultPath = null });
             }
             return outcomes;
@@ -120,7 +187,7 @@ public static class ShellFileOperations
 
     /// <summary>Receives Shell callbacks: collects per-item results, reports progress, and cancels on request.</summary>
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    private sealed class Monitor(IEnumerable<string> paths, CancellationToken ct, Action<OperationProgress> report, bool forbidPermanentDelete)
+    private sealed class Monitor(IEnumerable<string> paths, CancellationToken ct, Action<OperationProgress> report)
         : IFileOperationProgressSink, IOperationsProgressDialog
     {
         private const int Ok = 0, Abort = unchecked((int)0x80004004), UserIgnored = 0x00270005;
@@ -128,7 +195,8 @@ public static class ShellFileOperations
 
         private sealed class State
         {
-            public bool Attempted, Completed, Vetoed;
+            public bool Attempted, Completed;
+            public string? Refusal;
             public int Result, NestedFailures, FirstNestedError;
             public string? ResultPath;
         }
@@ -141,7 +209,9 @@ public static class ShellFileOperations
         private long _done, _total;
 
         public IReadOnlyList<string> Paths => _paths;
-        public bool Vetoed { get; private set; }
+        public bool HasRefusals { get; private set; }
+        /// <summary>Asked just before each item is touched. A reason stops that item; the caller then resumes with the rest.</summary>
+        public Func<string, string?>? Refuse { get; init; }
 
         public bool WasAttempted(string path) => _states[path] is { } s && (s.Attempted || s.Result != 0);
         public void Fail(string path, int hresult) => _states[path].Result = hresult;
@@ -150,7 +220,7 @@ public static class ShellFileOperations
         public ItemOutcome OutcomeFor(string source, string? expectedTarget)
         {
             var s = _states[source];
-            if (s.Vetoed) return new(source, OutcomeState.Failed, "Windows can’t move this to the Recycle Bin, so it was not deleted.");
+            if (s.Refusal is not null) return new(source, OutcomeState.Skipped, s.Refusal) { Reason = SkipReason.TargetChanged };
             if (s.Result < 0 && !IsCancel(s.Result)) return new(source, OutcomeState.Failed, ShellErrors.Describe(s.Result));
             if (s.NestedFailures > 0 && !ct.IsCancellationRequested)
                 return new(source, OutcomeState.Failed,
@@ -161,6 +231,15 @@ public static class ShellFileOperations
                 return new(source, OutcomeState.Succeeded, null, s.ResultPath ?? expectedTarget);
             if (ct.IsCancellationRequested) return new(source, OutcomeState.Cancelled, s.Attempted ? "Cancelled part-way." : "Cancelled.");
             return new(source, OutcomeState.Failed, _overall < 0 ? ShellErrors.Describe(_overall) : "Windows didn’t complete this item.");
+        }
+
+        public ItemOutcome RecycleOutcomeFor(string source)
+        {
+            var outcome = OutcomeFor(source, null);
+            if (_states[source].Refusal is { } refusal) return new(source, OutcomeState.Failed, refusal);
+            // Success without a place in the Recycle Bin would mean it can't be restored. Never call that a success.
+            return outcome is { State: OutcomeState.Succeeded, ResultPath: null }
+                ? new(source, OutcomeState.Failed, "Windows removed this but didn’t confirm it is in the Recycle Bin. Check the Recycle Bin.") : outcome;
         }
 
         private static bool IsCancel(int hr) => hr is Abort or unchecked((int)0x80270000) or unchecked((int)0x80270001) or unchecked((int)0x800704C7);
@@ -174,9 +253,17 @@ public static class ShellFileOperations
                 if (path is null || !_states.TryGetValue(path, out var state)) return Ok;
                 state.Attempted = true;
                 _current = path;
+                if (Refuse?.Invoke(path) is { } reason) return Stop(state, reason);
             }
             Report();
             return Ok;
+        }
+
+        private int Stop(State state, string reason)
+        {
+            HasRefusals = true;
+            state.Refusal = reason;
+            return Abort;
         }
 
         private int After(IShellItem? item, int hresult, IShellItem? created)
@@ -188,7 +275,7 @@ public static class ShellFileOperations
                 {
                     if (!state.Completed) _completed++;
                     state.Completed = state.Attempted = true;
-                    if (!state.Vetoed) state.Result = hresult;
+                    if (state.Refusal is null) state.Result = hresult;
                     state.ResultPath = PathOf(created);
                 }
                 else if ((hresult < 0 && !IsCancel(hresult)) || hresult == UserIgnored)
@@ -214,11 +301,9 @@ public static class ShellFileOperations
         public int PreDeleteItem(uint flags, IShellItem? item)
         {
             var result = Before(item);
-            if (result != Ok || !forbidPermanentDelete || (flags & RecycleIfPossible) != 0) return result;
-            // The Shell is about to delete permanently. Refuse.
-            Vetoed = true;
-            if (_current is not null) _states[_current].Vetoed = true;
-            return Abort;
+            if (result != Ok || (flags & RecycleIfPossible) != 0) return result;
+            // The Shell is about to delete permanently.
+            lock (_lock) return _current is null ? Abort : Stop(_states[_current], "Windows can’t move this to the Recycle Bin, so it was not deleted.");
         }
 
         public int PostDeleteItem(uint flags, IShellItem? item, int result, IShellItem? created) => After(item, result, created);

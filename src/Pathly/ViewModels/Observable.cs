@@ -30,6 +30,14 @@ public sealed class Command(Action execute, Func<bool>? canExecute = null) : ICo
     public void Refresh() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 
+/// <summary>A command that takes the menu item's or button's parameter.</summary>
+public sealed class Command<T>(Action<T> execute) : ICommand
+{
+    public event EventHandler? CanExecuteChanged { add { } remove { } }
+    public bool CanExecute(object? parameter) => true;
+    public void Execute(object? parameter) { if (parameter is T value) execute(value); }
+}
+
 public sealed class BulkCollection<T> : ObservableCollection<T>
 {
     public void ReplaceAll(IEnumerable<T> items)

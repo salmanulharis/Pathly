@@ -173,7 +173,12 @@
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"/></ControlTemplate>
+                <ControlTemplate TargetType="TextBox">
+                    <ScrollViewer x:Name="PART_ContentHost" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                        <!-- The corner between two scroll bars; otherwise light grey in the dark theme. -->
+                        <ScrollViewer.Resources><SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent"/></ScrollViewer.Resources>
+                    </ScrollViewer>
+                </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
@@ -288,8 +293,18 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="GridViewColumnHeader">
-                    <Border x:Name="Body" Background="Transparent" Padding="4,0"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Border>
-                    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger></ControlTemplate.Triggers>
+                    <Grid>
+                        <Border Background="Transparent" Padding="6,0"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Border>
+                        <!-- WPF resizes the column when this named part is dragged. -->
+                        <Thumb x:Name="PART_HeaderGripper" Width="9" Margin="0,0,-4,0" HorizontalAlignment="Right" Cursor="SizeWE">
+                            <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"><Border Width="1" Margin="0,9" Background="{DynamicResource Line}"/></Border></ControlTemplate></Thumb.Template>
+                        </Thumb>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
+                        <!-- The empty space after the last column is a header too. -->
+                        <Trigger Property="Role" Value="Padding"><Setter TargetName="PART_HeaderGripper" Property="Visibility" Value="Collapsed"/></Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -297,7 +312,8 @@
     </Style>
     <Style TargetType="ListViewItem">
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="Height" Value="36"/>
+        <Setter Property="Height" Value="38"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
         <Setter Property="AutomationProperties.HelpText" Value="{Binding StatusText}"/>
@@ -310,6 +326,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
                         <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/></Trigger>
+                        <DataTrigger Binding="{Binding IsCut}" Value="True"><Setter TargetName="Row" Property="Opacity" Value="0.5"/></DataTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentText}"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

@@ -5,11 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Pathly</Product>
     <Company>Pathly</Company>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Portable)' == 'true'"><DebugType>none</DebugType></PropertyGroup>
+  <PropertyGroup Condition="'$(Portable)' == 'true' or '$(Lightweight)' == 'true'"><DebugType>none</DebugType></PropertyGroup>
 </Project>

@@ -1,25 +1,42 @@
 # Pathly
 
-Paste file paths, folder paths or URLs, see at once what exists, select, and act. Windows 10/11 x64.
+Paste file paths, folder paths or links, see at once what exists, select, and act. Windows 10/11 x64.
 
 ## Run
-Unzip the portable build and start `Pathly.exe`. Nothing to install; no administrator rights. Keep the DLLs beside the executable.
+- **Portable**: unzip and start `Pathly.exe`. Nothing to install. Keep the DLLs beside the executable.
+- **Lightweight**: one small `Pathly.exe` that needs the .NET 10 Desktop Runtime (x64).
+
+Neither needs administrator rights.
+
+## Keyboard
+| Keys | Action |
+|---|---|
+| Ctrl+V | Add the paths on the clipboard to the list (never moves or copies files) |
+| Enter / Shift+Enter | Check / new line, in the input |
+| Ctrl+L, Esc | Open or collapse the full input |
+| Ctrl+F, F5 | Search results, recheck everything |
+| Ctrl+C, Ctrl+X | Copy or cut the selected files for Explorer |
+| Ctrl+Shift+C | Copy the selected paths as text |
+| Enter, Del | Open, move to the Recycle Bin (asks first) |
 
 ## Build
 Needs the .NET 10 SDK.
 
-    dotnet run --project src/Pathly          # run from source
-    dotnet test tests/Pathly.Tests           # automated tests
-    powershell -ExecutionPolicy Bypass -File publish.ps1   # portable build in artifacts\Pathly
+    dotnet run --project src/Pathly
+    powershell -ExecutionPolicy Bypass -File publish.ps1     # both releases and their zips, in artifacts\
 
-End-to-end UI checks take over the mouse, keyboard and clipboard for about two minutes:
+## Test
+    dotnet test tests/Pathly.Tests                            # unit and integration tests, about 12 seconds
+    dotnet build tests/Pathly.UiTests
+    tests\Pathly.UiTests\bin\Debug\net10.0-windows\Pathly.UiTests.exe flow [part of a name]
+    ...Pathly.UiTests.exe perf [memory]                       # use a Release build
+    ...Pathly.UiTests.exe shots <folder>
 
-    dotnet build tests/Pathly.UiDriver
-    tests\Pathly.UiDriver\bin\Debug\net10.0-windows\Pathly.UiDriver.exe <full path to Pathly.exe> <screenshot folder> [flow|extra|drag|shots|perf]
+`flow` and `perf` run on a private Windows window station with its own clipboard and keyboard, so they can't touch yours. `shots` opens windows behind the others and never uses the clipboard. All tests work in new, uniquely named folders. Tests of deletion put a few small files in the Recycle Bin and restore exactly those through the Shell.
 
 ## Layout
-- `src/Pathly.Core`: no UI. `Input` parses text, `Checking` finds out what exists, `Operations` copies, moves, recycles and downloads.
-- `src/Pathly`: the WPF app. View models, themes, clipboard and icons.
-- `tests`: unit and integration tests, and the UI driver. They only touch disposable files.
+- `src/Pathly.Core`: no UI. `Input` reads and writes lists, `Checking` finds out what exists, `Operations` copies, moves, recycles, downloads and locates.
+- `src/Pathly`: the WPF app.
+- `tests/Pathly.Tests`, `tests/Pathly.UiTests`.
 
-Preferences are stored in `%LOCALAPPDATA%\Pathly\settings.json`. Paths and URLs are never saved or logged.
+Preferences are stored in `%LOCALAPPDATA%\Pathly\settings.json`. Checked paths and links are never saved or logged. Recent destinations are saved only if you turn that on.

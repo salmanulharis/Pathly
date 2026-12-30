@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Pathly.Tests" />
+    <InternalsVisibleTo Include="Pathly.UiTests" />
   </ItemGroup>
 </Project>

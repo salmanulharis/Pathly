@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>../../src/Pathly/app.manifest</ApplicationManifest>
+    <!-- Same runtime settings as the app, so measurements are representative. -->
+    <TieredPGO>false</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Pathly/Pathly.csproj" />
+    <Compile Include="../Pathly.Tests/Fixtures.cs" Link="Fixtures.cs" />
+    <PackageReference Include="xunit.assert" Version="2.9.*" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

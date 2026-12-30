@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace Pathly.Controls;
 
@@ -19,13 +20,32 @@ public sealed class ResultsList : ListView
 {
     /// <summary>Selects many items as one change; adding to SelectedItems one by one is quadratic.</summary>
     public void Select(IEnumerable<object> items) => SetSelectedItems(items);
+
+    // WPF selects just the focused row whenever focus moves within the list and the keyboard was used last, even if a
+    // screen reader or a closing menu moved it. That silently dropped the rest of a multiple selection. Only a
+    // navigation key should do that, so other focus changes are stopped before ListBox sees them.
+    private bool _handlingKey;
+
+    static ResultsList() => EventManager.RegisterClassHandler(typeof(ListViewItem), Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((sender, e) =>
+    {
+        if (ItemsControlFromItemContainer((ListViewItem)sender) is ResultsList list && !list._handlingKey && !NavigationKeys.Any(Keyboard.IsKeyDown)) e.Handled = true;
+    }));
+
+    private static readonly Key[] NavigationKeys = [Key.Up, Key.Down, Key.PageUp, Key.PageDown, Key.Home, Key.End];
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        _handlingKey = true;
+        try { base.OnKeyDown(e); }
+        finally { _handlingKey = false; }
+    }
 }
 
 public static class Ui
 {
     /// <summary>Moves keyboard focus to the element when it appears, for dialogs.</summary>
     public static readonly DependencyProperty FocusOnLoadProperty = DependencyProperty.RegisterAttached("FocusOnLoad", typeof(bool), typeof(Ui),
-        new PropertyMetadata(false, (d, e) => { if (e.NewValue is true) ((FrameworkElement)d).Loaded += (s, _) => ((FrameworkElement)s).Focus(); }));
+        new PropertyMetadata(false, (d, e) => { if (e.NewValue is true) { var element = (FrameworkElement)d; if (element.IsLoaded) element.Focus(); else element.Loaded += (_, _) => element.Focus(); } }));
 
     public static void SetFocusOnLoad(DependencyObject d, bool value) => d.SetValue(FocusOnLoadProperty, value);
     public static bool GetFocusOnLoad(DependencyObject d) => (bool)d.GetValue(FocusOnLoadProperty);

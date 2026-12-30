@@ -115,7 +115,7 @@ public class CheckingTests(ITestOutputHelper output)
         Assert.All(r, x => Assert.Equal(Availability.Online, x.Status));
         Assert.Equal(5_000_000, r[0].Size);
         await Task.Delay(300);
-        Assert.InRange(s.BytesSent["/ignores-range.bin"], 0, 20_000_000); // of 200 MB; the rest is socket buffering
+        Assert.InRange(s.BytesSent.GetValueOrDefault("/ignores-range.bin"), 0, 20_000_000); // of 200 MB; the rest is socket buffering
     }
 
     [Fact]

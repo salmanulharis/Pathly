@@ -28,10 +28,48 @@ public sealed class TempFolder : IDisposable
     }
 }
 
+/// <summary>
+/// Takes this test's own files back out of the Recycle Bin. Each one is identified by the exact location Windows reported
+/// when it was recycled, and restored by the Shell to the disposable folder it came from. Nothing else is touched,
+/// and anything not positively identified is left where it is.
+/// </summary>
+internal static class RecycledFixtures
+{
+    public static void TakeBack(IEnumerable<Pathly.Core.Operations.ItemOutcome> outcomes)
+    {
+        var own = outcomes.Where(o => o.State == Pathly.Core.Operations.OutcomeState.Succeeded && o.ResultPath is not null)
+            .ToDictionary(o => o.ResultPath!, o => o.Source, StringComparer.OrdinalIgnoreCase);
+        var root = Path.Combine(Path.GetTempPath(), "PathlyTests") + "\\";
+        if (own.Count == 0 || own.Values.Any(source => !source.StartsWith(root, StringComparison.OrdinalIgnoreCase))) return;
+        lock (Gate) // one Shell object at a time: tests run in parallel
+        {
+            Exception? problem = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+                    foreach (dynamic item in shell.NameSpace(10).Items())
+                        if (own.ContainsKey((string)item.Path)) item.InvokeVerb("undelete");
+                }
+                catch (Exception e) { problem = e; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            Assert.Null(problem);
+        }
+        // Proves the Shell gave them back, so nothing of this test is left in the user's Recycle Bin.
+        Assert.All(own.Values, source => Assert.True(Path.Exists(source), "Not restored from the Recycle Bin: " + source));
+    }
+
+    private static readonly Lock Gate = new();
+}
+
 /// <summary>A controlled HTTP endpoint on localhost.</summary>
 public sealed class TestServer : IDisposable
 {
-    private readonly HttpListener _listener = new();
+    private HttpListener _listener = null!;
     public string Base { get; }
     public ConcurrentBag<(string Method, string Path, string? Authorization, string? Range)> Requests { get; } = [];
     public ConcurrentDictionary<string, long> BytesSent { get; } = new();
@@ -42,7 +80,7 @@ public sealed class TestServer : IDisposable
         {
             var port = Random.Shared.Next(20000, 60000);
             Base = $"http://localhost:{port}";
-            _listener.Prefixes.Clear();
+            _listener = new HttpListener(); // one that failed to start can't be reused
             _listener.Prefixes.Add(Base + "/");
             try { _listener.Start(); break; } catch (HttpListenerException) when (attempt < 20) { }
         }
@@ -101,6 +139,11 @@ public sealed class TestServer : IDisposable
                     if (head) break;
                     for (var i = 0; i < 500; i++) { await c.Response.OutputStream.WriteAsync(new byte[100_000]); await Task.Delay(20); }
                     break;
+                case "/partial": c.Response.StatusCode = 206; await Send(c, new byte[10], head); break;
+                case "/accepted": c.Response.StatusCode = 202; await Send(c, new byte[10], head); break;
+                case "/delayed.txt":
+                    await Task.Delay(600);
+                    await Send(c, "delayed"u8.ToArray(), head); break;
                 case "/truncated.bin":
                     c.Response.ContentLength64 = 1000;
                     if (head) break;

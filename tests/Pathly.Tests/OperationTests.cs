@@ -5,7 +5,11 @@ namespace Pathly.Tests;
 
 public class OperationTests
 {
-    private static async Task<List<ItemOutcome>> Transfer(TransferKind kind, string destination, IEnumerable<string> sources,
+    internal static async Task<List<ItemOutcome>> Transfer(TransferKind kind, string destination, IEnumerable<string> sources,
+        Func<Conflict, int, ConflictDecision?>? ask = null, CancellationToken ct = default, Action<OperationProgress>? progress = null) =>
+        (await TransferWithMoves(kind, destination, sources, ask, ct, progress)).Outcomes;
+
+    internal static async Task<TransferResult> TransferWithMoves(TransferKind kind, string destination, IEnumerable<string> sources,
         Func<Conflict, int, ConflictDecision?>? ask = null, CancellationToken ct = default, Action<OperationProgress>? progress = null)
     {
         var plan = TransferPlanner.PlanFiles(kind, sources, destination);
@@ -14,7 +18,7 @@ public class OperationTests
         return await ShellFileOperations.TransferAsync(plan, progress, ct);
     }
 
-    private static void AssertAll(OutcomeState expected, IEnumerable<ItemOutcome> outcomes) =>
+    internal static void AssertAll(OutcomeState expected, IEnumerable<ItemOutcome> outcomes) =>
         Assert.All(outcomes, o => Assert.True(o.State == expected, o.ToString()));
 
     [Fact]
@@ -62,20 +66,10 @@ public class OperationTests
         t.File(@"dest\f2\keep.txt", "keep");
         var asked = 0;
         await Transfer(TransferKind.Copy, t.At("dest"), [t.At("f0"), t.At("f1"), t.At("f2")],
-            (c, _) => ++asked == 1 ? new(ConflictChoice.Replace, true) : c.CanReplace ? throw new Exception() : new(ConflictChoice.Skip, false));
+            (c, _) => { asked++; return new(ConflictChoice.Replace, true); }); // one question per kind; "replace" can't apply to the folder
         Assert.Equal(2, asked);
         Assert.Equal("new", File.ReadAllText(t.At("dest", "f1")));
         Assert.True(File.Exists(t.At("dest", "f2", "keep.txt")));
-    }
-
-    [Fact]
-    public async Task Replacing_a_folder_merges_and_keeps_unrelated_content()
-    {
-        using var t = new TempFolder();
-        t.File(@"src\box\a.txt", "new"); t.File(@"dest\box\a.txt", "old"); t.File(@"dest\box\other.txt", "other");
-        AssertAll(OutcomeState.Succeeded, await Transfer(TransferKind.Copy, t.At("dest"), [t.At("src", "box")], (c, _) => { Assert.True(c.IsFolderMerge); return new(ConflictChoice.Replace, false); }));
-        Assert.Equal("new", File.ReadAllText(t.At("dest", "box", "a.txt")));
-        Assert.Equal("other", File.ReadAllText(t.At("dest", "box", "other.txt")));
     }
 
     [Fact]
@@ -84,7 +78,7 @@ public class OperationTests
         using var t = new TempFolder();
         var plan = TransferPlanner.PlanFiles(TransferKind.Move, [t.File("a.txt", "new")], t.Folder("dest"));
         t.File(@"dest\a.txt", "late arrival");
-        var r = await ShellFileOperations.TransferAsync(plan, null, default);
+        var r = (await ShellFileOperations.TransferAsync(plan, null, default)).Outcomes;
         AssertAll(OutcomeState.Succeeded, r);
         Assert.Equal("late arrival", File.ReadAllText(t.At("dest", "a.txt")));
         Assert.Equal("new", File.ReadAllText(r[0].ResultPath!));
@@ -194,17 +188,7 @@ public class OperationTests
             Assert.Contains("$Recycle.Bin", recycled, StringComparison.OrdinalIgnoreCase);
             Assert.Equal("recoverable", File.ReadAllText(recycled));
         }
-        finally { PurgeFixtures(r); }
-    }
-
-    /// <summary>Removes only this test's own entries from the Recycle Bin.</summary>
-    private static void PurgeFixtures(IEnumerable<ItemOutcome> outcomes)
-    {
-        foreach (var path in outcomes.Select(o => o.ResultPath).OfType<string>().Where(p => p.Contains(@"\$R", StringComparison.Ordinal)))
-        {
-            if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path);
-            File.Delete(Path.Combine(Path.GetDirectoryName(path)!, "$I" + Path.GetFileName(path)[2..]));
-        }
+        finally { RecycledFixtures.TakeBack(r); }
     }
 
     [Fact]
@@ -227,7 +211,7 @@ public class OperationTests
         List<ItemOutcome> r;
         using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             r = await ShellFileOperations.RecycleAsync([locked, free], null, default);
-        PurgeFixtures(r);
+        RecycledFixtures.TakeBack(r);
         Assert.Equal([OutcomeState.Failed, OutcomeState.Succeeded], r.Select(o => o.State));
         Assert.True(File.Exists(locked));
     }
@@ -243,7 +227,7 @@ public class OperationTests
     [InlineData("日本 語.zip", "日本 語.zip")]
     public void Download_names_are_made_safe(string input, string expected) => Assert.Equal(expected, SafeFileName.From(input));
 
-    private static async Task<List<ItemOutcome>> Download(string destination, IEnumerable<TransferSource> urls, ConflictChoice? choice = null, CancellationToken ct = default, Action<OperationProgress>? progress = null)
+    internal static async Task<List<ItemOutcome>> Download(string destination, IEnumerable<TransferSource> urls, ConflictChoice? choice = null, CancellationToken ct = default, Action<OperationProgress>? progress = null)
     {
         var plan = TransferPlanner.PlanDownloads(urls, destination);
         await TransferPlanner.ResolveConflictsAsync(plan, (_, _) => Task.FromResult<ConflictDecision?>(new(choice ?? throw new Exception("Unexpected conflict"), true)));

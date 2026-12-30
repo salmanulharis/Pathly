@@ -15,7 +15,7 @@ public sealed partial class MainViewModel
     private Dialog? _dialog;
     private RunningOperation? _operation;
     private TaskCompletionSource? _operationEnded;
-    private HashSet<string> _cutPaths = [];
+    private HashSet<string> _cut = [];
 
     /// <summary>Supplied by the window. Returns null if the user cancels.</summary>
     public Func<string, string?> PickFolder { get; set; } = _ => null;
@@ -32,8 +32,6 @@ public sealed partial class MainViewModel
     public Command Delete { get; private set; } = null!;
     public Command CopyPaths { get; private set; } = null!;
     public Command CopyNames { get; private set; } = null!;
-    public Command CopyExistingPaths { get; private set; } = null!;
-    public Command CopyMissingPaths { get; private set; } = null!;
     public Command CancelOperation { get; private set; } = null!;
     public Command DismissNotice { get; private set; } = null!;
     public Command NoticeAction { get; private set; } = null!;
@@ -43,29 +41,44 @@ public sealed partial class MainViewModel
         bool Idle() => Operation is null;
         Open = Add(new(() => _ = OpenAsync(), () => HasLocal || HasOnline));
         Reveal = Add(new(() => _ = RevealAsync(), () => Selection.Any(i => i.Entry.IsFileSystem)));
-        CopyFiles = Add(new(() => PutOnClipboard(cut: false), () => HasLocal));
-        CutFiles = Add(new(() => PutOnClipboard(cut: true), () => HasLocal && Idle()));
+        CopyFiles = Add(new(() => PutOnClipboard(Selection, cut: false), () => HasLocal));
+        CutFiles = Add(new(() => PutOnClipboard(Selection, cut: true), () => HasLocal && Idle()));
         PasteFiles = Add(new(() => _ = PasteFilesAsync(null), Idle));
         PasteIntoFolder = Add(new(() => _ = PasteFilesAsync(Selection[0].Entry.Value), () => Idle() && Selection is [{ IsFolder: true }]));
-        CopyTo = Add(new(() => _ = TransferAsync(TransferKind.Copy, LocalPaths(), null), () => HasLocal && Idle()));
-        MoveTo = Add(new(() => _ = TransferAsync(TransferKind.Move, LocalPaths(), null), () => HasLocal && Idle()));
-        Download = Add(new(() => _ = DownloadAsync(), () => HasOnline && Idle()));
+        CopyTo = Add(new(() => CopyOrMoveTo(TransferKind.Copy, null), () => HasLocal && Idle()));
+        MoveTo = Add(new(() => CopyOrMoveTo(TransferKind.Move, null), () => HasLocal && Idle()));
+        Download = Add(new(() => _ = DownloadAsync(null), () => HasOnline && Idle()));
         Delete = Add(new(() => _ = DeleteAsync(), () => HasLocal && Idle()));
         CopyPaths = Add(new(() => CopyText(Selection.Select(i => i.FullText), "path", "paths"), () => HasSelection));
         CopyNames = Add(new(() => CopyText(Selection.Select(i => i.Name), "name", "names"), () => HasSelection));
-        CopyExistingPaths = Add(new(() => CopyText(Items.Where(i => i.ExistsLocally || i.Status == Availability.Online).Select(i => i.FullText), "existing path", "existing paths"),
-            () => Filters.Take(4).Skip(1).Any(f => f.Count > 0)));
-        CopyMissingPaths = Add(new(() => CopyText(Items.Where(i => i.Status == Availability.Missing).Select(i => i.FullText), "missing path", "missing paths"),
-            () => Filters[(int)ResultFilter.Missing].Count > 0));
         CancelOperation = new(() => { Operation?.Cancellation.Cancel(); Operation?.Sample(); });
         DismissNotice = new(() => Notification = null);
         NoticeAction = new(() => { var action = Notification?.Action; Notification = null; action?.Invoke(); });
         _noticeTimer.Tick += (_, _) => Notification = null;
     }
 
-    public bool HasLocal { get; private set; }
-    public bool HasOnline { get; private set; }
+    // How many of the selected items each kind of action applies to.
+    private int _localCount, _onlineCount, _missingCount;
+    public bool HasSelection => Selection.Count > 0;
+    public bool HasLocal => _localCount > 0;
+    public bool HasOnline => _onlineCount > 0;
+    public bool HasMissing => _missingCount > 0;
+    /// <summary>Nothing selected can be opened, copied or downloaded.</summary>
+    public bool HasOnlyUnavailable => HasSelection && !HasLocal && !HasOnline;
+    public bool HasNoLocal => !HasLocal;
     public string SelectionText { get; private set; } = "";
+    public string CopyLabel => Eligible("Copy", _localCount);
+    public string CutLabel => Eligible("Cut", _localCount);
+    public string CopyToLabel => Eligible("Copy", _localCount) + " to…";
+    public string MoveToLabel => Eligible("Move", _localCount) + " to…";
+    public string DeleteLabel => Eligible("Delete", _localCount);
+    public string DownloadLabel => Eligible("Download", _onlineCount) + "…";
+    public string BrowserLabel => Eligible("Open", _onlineCount) + " in browser";
+    public string LocateLabel => Eligible("Locate", _missingCount) + "…";
+    public string PasteIntoText => Selection is [{ IsFolder: true } folder] ? $"Paste files into “{folder.Name}”" : "Paste files into selected folder";
+
+    /// <summary>Names the number only when the action covers part of the selection.</summary>
+    private string Eligible(string verb, int count) => count == Selection.Count ? verb : $"{verb} {count:N0}";
 
     public RunningOperation? Operation { get => _operation; private set { if (Set(ref _operation, value)) RefreshCommands(); } }
     public Dialog? Dialog { get => _dialog; private set => Set(ref _dialog, value); }
@@ -85,14 +98,17 @@ public sealed partial class MainViewModel
 
     private void UpdateSelection()
     {
-        HasLocal = Selection.Any(i => i.ExistsLocally);
-        HasOnline = Selection.Any(i => i.IsDownloadable);
-        var size = Selection.Where(i => i.ExistsLocally || i.IsDownloadable).Sum(i => i.Result.Size ?? 0);
+        long size = 0;
+        int local = 0, online = 0, missing = 0;
+        foreach (var item in Selection)
+        {
+            if (item.ExistsLocally) local++; else if (item.IsDownloadable) online++; else { if (item.IsMissingFile) missing++; continue; }
+            size += item.Result.Size ?? 0;
+        }
+        (_localCount, _onlineCount, _missingCount) = (local, online, missing);
         SelectionText = Selection.Count == 0 ? "" : $"{Selection.Count:N0} selected{(size > 0 ? "  ·  " + ResultItem.FormatSize(size) : "")}";
-        Raise(nameof(HasLocal));
-        Raise(nameof(HasOnline));
-        Raise(nameof(HasSelection));
-        Raise(nameof(SelectionText));
+        foreach (var name in new[] { nameof(HasLocal), nameof(HasNoLocal), nameof(HasOnline), nameof(HasMissing), nameof(HasOnlyUnavailable), nameof(HasSelection), nameof(SelectionText), nameof(CopyLabel), nameof(CutLabel),
+            nameof(CopyToLabel), nameof(MoveToLabel), nameof(DeleteLabel), nameof(DownloadLabel), nameof(BrowserLabel), nameof(LocateLabel), nameof(PasteIntoText) }) Raise(name);
         RefreshCommands();
     }
 
@@ -103,13 +119,13 @@ public sealed partial class MainViewModel
     private async Task OpenAsync()
     {
         var items = Selection.Where(i => i.ExistsLocally || i.IsDownloadable).ToList();
-        if (items.Count > OpenWithoutAsking && !await AskAsync(new ConfirmDialog
+        if (items.Count > OpenWithoutAsking && await AskAsync(new ConfirmDialog
         {
             Title = $"Open {items.Count:N0} items?",
             Message = "Each one opens in its own app or window.",
             ConfirmText = "Open all",
             Items = items.Select(i => i.Name).ToList(),
-        })) return;
+        }) == DialogAnswer.Cancel) return;
 
         var failures = new List<string>();
         foreach (var item in items)
@@ -125,19 +141,19 @@ public sealed partial class MainViewModel
         // For a missing file this still opens the folder it should be in, when that exists.
         var paths = Selection.Where(i => i.Entry.IsFileSystem).Select(i => i.Entry.Value).ToList();
         if (paths.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).Count() is var windows and > OpenWithoutAsking &&
-            !await AskAsync(new ConfirmDialog { Title = $"Open {windows:N0} folders?", Message = "The selection is spread across many folders. Each one opens its own window.", ConfirmText = "Open all" })) return;
+            await AskAsync(new ConfirmDialog { Title = $"Open {windows:N0} folders?", Message = "The selection is spread across many folders. Each one opens its own window.", ConfirmText = "Open all" }) == DialogAnswer.Cancel) return;
         var existing = Selection.Where(i => i.ExistsLocally).Select(i => i.Entry.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var failed = await ShellLauncher.RevealAsync(paths);
         failed.RemoveAll(p => !existing.Contains(p) && Directory.Exists(Path.GetDirectoryName(p)));
         if (failed.Count > 0) Notify(NoticeKind.Error, $"Couldn’t show {Count(failed.Count, "item", "items")}. The folder may no longer exist.", failed);
     }
 
-    private void PutOnClipboard(bool cut)
+    private void PutOnClipboard(IEnumerable<ResultItem> items, bool cut)
     {
-        var (paths, _) = PathRelations.RemoveNested(LocalPaths());
+        var (paths, _) = PathRelations.RemoveNested(items.Where(i => i.ExistsLocally).Select(i => i.Entry.Value));
         if (!ClipboardService.SetFiles(paths, cut)) { ClipboardBusy(); return; }
-        _cutPaths = cut ? paths.ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
-        Notify(NoticeKind.Success, $"{Count(paths.Count, "item", "items")} {(cut ? "cut" : "copied")}. Paste in Explorer or any app.");
+        SyncCutState(cut ? paths : []);
+        Notify(NoticeKind.Success, $"{Count(paths.Count, "file or folder", "files and folders")} {(cut ? "cut" : "copied")}. Paste in Explorer, or use “Paste files to…”.");
     }
 
     private void CopyText(IEnumerable<string> lines, string one, string many)
@@ -149,12 +165,39 @@ public sealed partial class MainViewModel
 
     private void ClipboardBusy() => Notify(NoticeKind.Error, "Another app is using the clipboard. Try again.");
 
-    /// <summary>Called when the window regains focus: items that were cut may have been pasted elsewhere.</summary>
-    public void RefreshCutItems()
+    // ---------- Cut state ----------
+
+    /// <summary>Called when any program changes the clipboard, so dimmed rows always match what is really cut.</summary>
+    public void OnClipboardChanged()
     {
-        if (_cutPaths.Count == 0 || Operation is not null) return;
-        var affected = Items.Where(i => i.Entry.IsFileSystem && Covering(i.Entry.Value, _cutPaths.Contains) is not null).ToList();
-        if (ClipboardService.GetFiles() is not { IsCut: true }) _cutPaths = [];
+        if (_cut.Count == 0 && (Items.Count == 0 || !ClipboardService.HasFiles)) return;
+        SyncCutState(ClipboardService.GetFiles() is { IsCut: true } files ? files.Paths : []);
+    }
+
+    private void SyncCutState(IEnumerable<string> paths)
+    {
+        var before = _cut;
+        _cut = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (before.SetEquals(_cut)) return;
+        MarkCutItems();
+        // Leaving the clipboard usually means the files were pasted somewhere, so look again.
+        RecheckUnder(before.Where(p => !_cut.Contains(p)));
+    }
+
+    private void MarkCutItems()
+    {
+        foreach (var item in Items) item.IsCut = _cut.Count > 0 && item.Entry.IsFileSystem && Covering(item.Entry.Value, _cut.Contains) is not null;
+    }
+
+    /// <summary>Called when the window regains focus: another program may be part-way through moving cut files.</summary>
+    public void RefreshCutItems() => RecheckUnder(_cut);
+
+    private void RecheckUnder(IEnumerable<string> paths)
+    {
+        if (Operation is not null) return; // the operation refreshes what it touched
+        var set = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (set.Count == 0) return;
+        var affected = Items.Where(i => i.Entry.IsFileSystem && Covering(i.Entry.Value, set.Contains) is not null).ToList();
         if (affected.Count > 0) StartCheck(affected);
     }
 
@@ -162,43 +205,58 @@ public sealed partial class MainViewModel
     {
         if (ClipboardService.GetFiles() is not { } files)
         {
-            Notify(NoticeKind.Info, "The clipboard has no files. Copy files here or in Explorer first.");
+            Notify(NoticeKind.Info, "The clipboard has no files. Copy or cut files here or in Explorer first.");
             return;
         }
-        var moved = await TransferAsync(files.IsCut ? TransferKind.Move : TransferKind.Copy, files.Paths, destination);
-        if (moved && files.IsCut) { ClipboardService.ClearIfUnchanged(files); _cutPaths = []; }
+        var result = await TransferAsync(files.IsCut ? TransferKind.Move : TransferKind.Copy, files.Paths, destination);
+        if (!files.IsCut || result is null || result.Moved.Count == 0) return; // nothing left its place, so the clipboard is still right
+        var unmoved = result.Outcomes.Where(o => o.StillToMove).Select(o => o.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var remaining = files.Paths.Where(unmoved.Contains).ToList(); // in the order they were cut
+        if (ClipboardService.KeepOnlyCut(files, remaining))
+        {
+            SyncCutState(remaining);
+            if (remaining.Count > 0 && Notification is { } n)
+                Notification = n with { Details = [.. n.Details, $"{Count(remaining.Count, "item stays", "items stay")} cut on the clipboard, so you can paste again."] };
+        }
+        else OnClipboardChanged();
     }
 
     // ---------- Copy, move, delete, download ----------
 
-    /// <returns>True when at least one item was transferred.</returns>
-    public async Task<bool> TransferAsync(TransferKind kind, IReadOnlyList<string> sources, string? destination)
+    /// <param name="destination">Null asks for a folder.</param>
+    public void CopyOrMoveTo(TransferKind kind, string? destination) => _ = TransferAsync(kind, LocalPaths(), destination);
+
+    /// <returns>What happened, or null if nothing was started.</returns>
+    public async Task<TransferResult?> TransferAsync(TransferKind kind, IReadOnlyList<string> sources, string? destination)
     {
+        if (sources.Count == 0 || Operation is not null) return null;
         var (verb, done) = kind == TransferKind.Move ? ("Moving", "Moved") : ("Copying", "Copied");
         destination ??= PickFolder($"{(kind == TransferKind.Move ? "Move" : "Copy")} {Count(sources.Count, "item", "items")} to");
-        if (destination is null) return false;
+        if (destination is null) return null;
 
-        return await RunOperationAsync(verb, async operation =>
+        TransferResult? result = null;
+        await RunOperationAsync(verb, async operation =>
         {
             var ct = operation.Cancellation.Token;
-            var plan = await Task.Run(() => TransferPlanner.PlanFiles(kind, sources, destination)).WaitAsync(ct);
-            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, kind, destination)))
+            var plan = await Task.Run(() => TransferPlanner.PlanFiles(kind, sources, destination, ct)).WaitAsync(ct);
+            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, plan), ct))
             {
                 Notify(NoticeKind.Info, $"Cancelled. Nothing was {done.ToLowerInvariant()}.");
-                return false;
+                return;
             }
-            var outcomes = await ShellFileOperations.TransferAsync(plan, operation.Report, ct);
-            AfterFileOperation(outcomes, plan, isMove: kind == TransferKind.Move);
-            Summarise(outcomes, done, " to " + FolderName(destination), destination);
-            return outcomes.Any(o => o.State == OutcomeState.Succeeded);
+            result = await ShellFileOperations.TransferAsync(plan, operation.Report, ct);
+            AfterFileOperation(result);
+            if (result.Outcomes.Any(o => o.State == OutcomeState.Succeeded)) RememberDestination(destination);
+            Summarise(result.Outcomes, done, " to " + FolderName(destination), destination);
         });
+        return result;
     }
 
     private async Task DeleteAsync()
     {
         var paths = LocalPaths();
         var ignored = Selection.Count - paths.Count;
-        if (!await AskAsync(new ConfirmDialog
+        if (await AskAsync(new ConfirmDialog
         {
             Title = $"Move {Count(paths.Count, "item", "items")} to the Recycle Bin?",
             Message = "This deletes the actual files and folders from their location. You can restore them from the Recycle Bin." +
@@ -206,35 +264,35 @@ public sealed partial class MainViewModel
             ConfirmText = "Move to Recycle Bin",
             IsDanger = true,
             Items = paths,
-        })) return;
+        }) != DialogAnswer.Confirm) return;
 
         await RunOperationAsync("Deleting", async operation =>
         {
             var outcomes = await ShellFileOperations.RecycleAsync(paths, operation.Report, operation.Cancellation.Token);
-            AfterFileOperation(outcomes, null, isMove: false);
+            AfterFileOperation(new TransferResult(outcomes.Select(o => o with { ResultPath = null }).ToList(), new Dictionary<string, string>()));
             Summarise(outcomes, "Moved", " to the Recycle Bin", null);
-            return true;
         });
     }
 
-    private async Task DownloadAsync()
+    public async Task DownloadAsync(string? destination)
     {
         var items = Selection.Where(i => i.IsDownloadable).ToList();
-        if (PickFolder($"Download {Count(items.Count, "file", "files")} to") is not { } destination) return;
+        destination ??= PickFolder($"Download {Count(items.Count, "file", "files")} to");
+        if (destination is null || items.Count == 0) return;
         await RunOperationAsync("Downloading", async operation =>
         {
             var ct = operation.Cancellation.Token;
             var sources = items.Select(i => new TransferSource(i.Entry.Url!.AbsoluteUri, i.Name, Size: i.Result.Size, Modified: i.Result.Modified));
-            var plan = await Task.Run(() => TransferPlanner.PlanDownloads(sources, destination)).WaitAsync(ct);
-            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, TransferKind.Download, destination)))
+            var plan = await Task.Run(() => TransferPlanner.PlanDownloads(sources, destination, ct)).WaitAsync(ct);
+            if (!await TransferPlanner.ResolveConflictsAsync(plan, (c, n) => AskConflictAsync(c, n, plan), ct))
             {
                 Notify(NoticeKind.Info, "Cancelled. Nothing was downloaded.");
-                return false;
+                return;
             }
             var outcomes = await _downloader.Value.DownloadAsync(plan, operation.Report, ct);
             AddDownloads(items, outcomes);
+            if (outcomes.Any(o => o.State == OutcomeState.Succeeded)) RememberDestination(destination);
             Summarise(outcomes, "Downloaded", " to " + FolderName(destination), destination);
-            return true;
         });
     }
 
@@ -244,11 +302,12 @@ public sealed partial class MainViewModel
         var files = outcomes.Where(o => o.State == OutcomeState.Succeeded).ToLookup(o => o.Source, o => o.ResultPath!);
         var added = new List<ResultItem>();
         var next = new List<ResultItem>();
+        var wanted = links.ToHashSet();
         var known = Items.ToDictionary(i => i.Entry.Key, StringComparer.Ordinal);
         foreach (var item in Items)
         {
             next.Add(item);
-            if (!links.Contains(item)) continue;
+            if (!wanted.Contains(item)) continue;
             foreach (var path in files[item.Entry.Url!.AbsoluteUri])
             {
                 var entry = InputParser.FromPath(path);
@@ -260,49 +319,79 @@ public sealed partial class MainViewModel
         }
         if (added.Count == 0) return;
         InputText = string.Join(Environment.NewLine, new[] { InputText.TrimEnd() }.Concat(added.Select(i => i.Entry.Value)));
+        if (_isSubmitting) _ = SubmitAsync(recheck: false);
         Items.ReplaceAll(next);
         StartCheck(added);
         SelectionRequested?.Invoke(added);
     }
 
     /// <summary>Brings the list in step with what actually happened on disk, including rows inside affected folders.</summary>
-    private void AfterFileOperation(List<ItemOutcome> outcomes, TransferPlan? plan, bool isMove)
+    private void AfterFileOperation(TransferResult result)
     {
-        var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var o in outcomes)
+        foreach (var o in result.Outcomes)
         {
             touched.Add(o.Source);
-            if (o.ResultPath is not null && plan is not null) touched.Add(o.ResultPath);
-            if (isMove && o is { State: OutcomeState.Succeeded, ResultPath: not null }) moved[o.Source] = o.ResultPath;
+            if (o.ResultPath is not null) touched.Add(o.ResultPath);
         }
+        foreach (var (from, to) in result.Moved) { touched.Add(from); touched.Add(to); }
 
+        var relocated = new Dictionary<ResultItem, string>();
         var recheck = new List<ResultItem>();
-        var renames = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var item in Items.Where(i => i.Entry.IsFileSystem))
+        foreach (var item in Items)
         {
+            if (!item.Entry.IsFileSystem) continue;
             var path = item.Entry.Value;
-            if (Covering(path, moved.ContainsKey) is { } root)
-            {
-                var target = moved[root] + path[root.Length..];
-                renames[item.Entry.Key] = target;
-                item.MoveTo(target);
-                recheck.Add(item);
-            }
+            if (Covering(path, result.Moved.ContainsKey) is { } root) relocated[item] = result.Moved[root] + path[root.Length..];
             else if (Covering(path, touched.Contains) is not null) recheck.Add(item);
         }
-        if (renames.Count > 0)
+        Relocate(relocated, recheck);
+    }
+
+    /// <summary>Points rows at new paths, updates the input to match, and checks them there.</summary>
+    private void Relocate(Dictionary<ResultItem, string> relocated, IEnumerable<ResultItem> alsoCheck)
+    {
+        var recheck = alsoCheck.Concat(relocated.Keys).ToHashSet();
+        if (relocated.Count > 0)
         {
-            InputText = InputParser.Rewrite(InputText, e => renames.GetValueOrDefault(e.Key) ?? e.Original);
-            // A move can land on a path that was already listed.
+            var renames = relocated.ToDictionary(p => p.Key.Entry.Key, p => p.Value, StringComparer.Ordinal);
+            foreach (var (item, path) in relocated) item.MoveTo(path);
+            RewriteInput(e => renames.GetValueOrDefault(e.Key) ?? e.Original);
+            // The new path may already have been listed.
             var unique = Items.DistinctBy(i => i.Entry.Key).ToList();
             if (unique.Count != Items.Count)
             {
-                recheck = recheck.Intersect(unique).ToList();
+                foreach (var extra in Items.Except(unique).Where(i => i.Status == Availability.Checking)) { extra.CancelCheck(); _pending--; }
+                recheck.IntersectWith(unique);
                 Items.ReplaceAll(unique);
             }
         }
-        StartCheck(recheck);
+        StartCheck(Items.Where(recheck.Contains).ToList());
+    }
+
+    // ---------- Locate missing files ----------
+
+    public async Task LocateAsync(IReadOnlyList<ResultItem> missing)
+    {
+        if (missing.Count == 0 || Dialog is not null) return;
+        IReadOnlyList<string> Folders() => PickFolders("Choose folders or drives to search");
+        if (Folders() is not { Count: > 0 } roots) return;
+        var dialog = new LocateDialog(missing, Folders);
+        Notification = null;
+        Dialog = dialog;
+        IReadOnlyList<LocateCandidate>? chosen;
+        try
+        {
+            _ = dialog.SearchAsync(roots);
+            chosen = await dialog.Answer;
+        }
+        finally { Dialog = null; }
+        if (chosen is null || chosen.Count == 0) return;
+        // Entries removed or changed in the meantime are left alone.
+        var current = Items.ToHashSet();
+        var relocated = chosen.Where(c => current.Contains(c.Group.Item)).ToDictionary(c => c.Group.Item, c => c.Path);
+        Relocate(relocated, []);
+        Notify(NoticeKind.Success, $"Updated {Count(relocated.Count, "entry", "entries")} to the location you chose. No files were changed.");
     }
 
     /// <returns>The path itself, or its nearest ancestor, that satisfies the condition.</returns>
@@ -320,23 +409,27 @@ public sealed partial class MainViewModel
         if (failed > 0) text += $"  ·  {failed:N0} failed";
         if (skipped > 0) text += $"  ·  {skipped:N0} skipped";
         if (cancelled > 0) text += $"  ·  {cancelled:N0} cancelled";
-        var details = outcomes.Where(o => o.State is OutcomeState.Failed or OutcomeState.Skipped or OutcomeState.Cancelled).OrderByDescending(o => o.State == OutcomeState.Failed)
+        var details = outcomes.Where(o => o.Message is not null).OrderByDescending(o => o.State == OutcomeState.Failed)
             .Select(o => $"{DisplayName(o.Source)} — {o.Message}").ToList();
-        var kind = failed > 0 ? succeeded > 0 ? NoticeKind.Partial : NoticeKind.Error : succeeded > 0 ? NoticeKind.Success : NoticeKind.Info;
-        var canOpen = succeeded > 0 && openFolder is not null;
-        Notify(kind, text, details, canOpen ? "Open folder" : null, canOpen ? () => _ = ShellLauncher.OpenAsync(openFolder!) : null);
+        var kind = failed > 0 || outcomes.Any(o => o.Reason == SkipReason.TargetChanged) ? succeeded > 0 ? NoticeKind.Partial : NoticeKind.Error : succeeded > 0 ? NoticeKind.Success : NoticeKind.Info;
+        // After trouble, the useful next step is the items that still need attention; otherwise it is the result.
+        var unfinished = outcomes.Where(o => o.State is OutcomeState.Failed or OutcomeState.Cancelled || o.Reason == SkipReason.TargetChanged).Select(o => o.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var rows = unfinished.Count == 0 ? [] : Items.Where(i => unfinished.Contains(i.Entry.Url?.AbsoluteUri ?? i.Entry.Value)).ToList();
+        if (rows.Count > 0) Notify(kind, text, details, $"Select unfinished ({rows.Count:N0})", () => { ResetFilters(); SelectionRequested?.Invoke(rows); });
+        else if (succeeded > 0 && openFolder is not null) Notify(kind, text, details, "Open folder", () => _ = ShellLauncher.OpenAsync(openFolder));
+        else Notify(kind, text, details);
     }
 
     private static string DisplayName(string source) =>
         Uri.TryCreate(source, UriKind.Absolute, out var uri) && !uri.IsFile ? uri.Host + uri.AbsolutePath : Path.GetFileName(source) is { Length: > 0 } n ? n : source;
 
-    private static string FolderName(string path) => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } n ? n : path;
+    internal static string FolderName(string path) => Path.GetFileName(Path.TrimEndingDirectorySeparator(path)) is { Length: > 0 } n ? n : path;
 
     // ---------- Operation, dialog and shutdown plumbing ----------
 
-    private async Task<bool> RunOperationAsync(string verb, Func<RunningOperation, Task<bool>> work)
+    private async Task RunOperationAsync(string verb, Func<RunningOperation, Task> work)
     {
-        if (Operation is not null) return false;
+        if (Operation is not null) return;
         var operation = new RunningOperation(verb);
         var ended = _operationEnded = new TaskCompletionSource();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -345,9 +438,9 @@ public sealed partial class MainViewModel
         Operation = operation;
         Notification = null;
         timer.Start();
-        try { return await work(operation); }
-        catch (OperationCanceledException) { Notify(NoticeKind.Info, "Cancelled."); return false; }
-        catch (Exception e) { Notify(NoticeKind.Error, "The operation couldn’t be completed.", [e.Message]); return false; }
+        try { await work(operation); }
+        catch (OperationCanceledException) { Notify(NoticeKind.Info, "Cancelled. Nothing was changed."); }
+        catch (Exception e) { Notify(NoticeKind.Error, "The operation couldn’t be completed.", [e.Message]); }
         finally
         {
             timer.Stop();
@@ -356,17 +449,17 @@ public sealed partial class MainViewModel
         }
     }
 
-    private async Task<bool> AskAsync(ConfirmDialog dialog)
+    private async Task<DialogAnswer> AskAsync(ConfirmDialog dialog)
     {
-        if (Dialog is not null) return false;
+        if (Dialog is not null) return DialogAnswer.Cancel;
         Dialog = dialog;
         try { return await dialog.Answer; }
         finally { Dialog = null; }
     }
 
-    private async Task<ConflictDecision?> AskConflictAsync(Conflict conflict, int remaining, TransferKind kind, string destination)
+    private async Task<ConflictDecision?> AskConflictAsync(Conflict conflict, int remaining, TransferPlan plan)
     {
-        var dialog = new ConflictDialog(conflict, remaining, kind, FolderName(destination));
+        var dialog = new ConflictDialog(conflict, remaining, plan);
         Dialog = dialog;
         try { return await dialog.Answer; }
         finally { Dialog = null; }
@@ -380,6 +473,7 @@ public sealed partial class MainViewModel
         else if (Operation is not null) CancelOperation.Execute(null);
         else if (IsChecking) StopChecking();
         else if (Notification is not null) Notification = null;
+        else if (HasItems && IsInputOpen) IsInputOpen = false;
         else return false;
         return true;
     }
@@ -396,7 +490,7 @@ public sealed partial class MainViewModel
                 Message = "A file operation is still running. Items already finished stay as they are.",
                 ConfirmText = "Stop and close",
                 CancelText = "Keep going",
-            });
+            }) == DialogAnswer.Confirm;
             if (!close) return false;
             running.Cancellation.Cancel();
             await _operationEnded!.Task;

@@ -13,86 +13,57 @@
             <MenuItem Icon="&#xE8E5;" Header="Open" InputGestureText="Enter" Command="{Binding Open}"/>
             <MenuItem Icon="&#xE838;" Header="Show in folder" Command="{Binding Reveal}"/>
             <Separator/>
-            <MenuItem Icon="&#xE8C6;" Header="Cut files" InputGestureText="Ctrl+X" Command="{Binding CutFiles}"/>
             <MenuItem Icon="&#xE8C8;" Header="Copy files" InputGestureText="Ctrl+C" Command="{Binding CopyFiles}"/>
-            <MenuItem Icon="&#xE77F;" Header="Paste files into this folder" Command="{Binding PasteIntoFolder}"/>
-            <MenuItem Icon="&#xE77F;" Header="Paste files to…" Command="{Binding PasteFiles}"/>
+            <MenuItem Icon="&#xE8C6;" Header="Cut files" InputGestureText="Ctrl+X" Command="{Binding CutFiles}"/>
+            <MenuItem Icon="&#xF413;" Header="Copy files to…" Command="{Binding CopyTo}"/>
+            <MenuItem Icon="&#xE8DE;" Header="Move files to…" Command="{Binding MoveTo}"/>
+            <MenuItem Icon="&#xE896;" Header="Download…" Command="{Binding Download}" Visibility="{Binding HasOnline, Converter={StaticResource ShowWhen}}"/>
+            <MenuItem Icon="&#xE77F;" Header="{Binding PasteIntoText}" Command="{Binding PasteIntoFolder}"/>
             <Separator/>
-            <MenuItem Icon="&#xF413;" Header="Copy to…" Command="{Binding CopyTo}"/>
-            <MenuItem Icon="&#xE8DE;" Header="Move to…" Command="{Binding MoveTo}"/>
-            <MenuItem Icon="&#xE896;" Header="Download to…" Command="{Binding Download}"/>
-            <Separator/>
-            <MenuItem Icon="&#xE71B;" Header="Copy paths as text" Command="{Binding CopyPaths}"/>
+            <MenuItem Icon="&#xE71B;" Header="Copy paths as text" InputGestureText="Ctrl+Shift+C" Command="{Binding CopyPaths}"/>
             <MenuItem Icon="&#xE8AC;" Header="Copy names as text" Command="{Binding CopyNames}"/>
             <Separator/>
+            <MenuItem Icon="&#xE721;" Header="Locate missing files…" Command="{Binding LocateSelected}" Visibility="{Binding HasMissing, Converter={StaticResource ShowWhen}}"/>
             <MenuItem Icon="&#xE72C;" Header="Recheck" Command="{Binding RecheckSelected}"/>
-            <MenuItem Icon="&#xE711;" Header="Remove from this list" Command="{Binding RemoveSelected}"/>
+            <MenuItem Icon="&#xE738;" Header="Remove from list (keeps files)" Command="{Binding RemoveSelected}"/>
             <Separator/>
             <MenuItem Icon="&#xE74D;" Header="Delete files…" InputGestureText="Del" Command="{Binding Delete}" Foreground="{DynamicResource Error}"/>
         </ContextMenu>
         <ContextMenu x:Key="ListMenu" x:Shared="False">
-            <MenuItem Icon="&#xE77F;" Header="Paste files to…" Command="{Binding PasteFiles}"/>
+            <MenuItem Icon="&#xE762;" Header="{Binding SelectAvailableText}" Command="{Binding SelectAvailable}"/>
+            <MenuItem Icon="&#xE711;" Header="{Binding SelectMissingText}" Command="{Binding SelectMissing}"/>
+            <MenuItem Icon="&#xE8AB;" Header="Invert selection" Command="{Binding InvertSelection}"/>
             <Separator/>
-            <MenuItem Icon="&#xE73E;" Header="Copy all existing paths" Command="{Binding CopyExistingPaths}"/>
-            <MenuItem Icon="&#xE711;" Header="Copy all missing paths" Command="{Binding CopyMissingPaths}"/>
+            <MenuItem Icon="&#xE8C8;" Header="{Binding CopyFoundFilesText}" Command="{Binding CopyFoundFiles}"/>
+            <MenuItem Icon="&#xE71B;" Header="{Binding CopyFoundPathsText}" Command="{Binding CopyFoundPaths}"/>
+            <MenuItem Icon="&#xE71B;" Header="{Binding CopyMissingPathsText}" Command="{Binding CopyMissingPaths}"/>
+            <MenuItem Icon="&#xE8AC;" Header="Copy names as text" Command="{Binding CopyAllNames}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE721;" Header="{Binding LocateMissingText}" Command="{Binding LocateAllMissing}"/>
+            <MenuItem Icon="&#xE72C;" Header="{Binding RecheckFailedText}" Command="{Binding RecheckFailed}"/>
+            <MenuItem Icon="&#xE738;" Header="{Binding RemoveMissingText}" Command="{Binding RemoveMissing}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE77F;" Header="Paste files to a folder…" Command="{Binding PasteFiles}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE8B5;" Header="Import a list…" Command="{Binding Import}"/>
+            <MenuItem Icon="&#xEDE1;" Header="Export as CSV…" Command="{Binding ExportCsv}"/>
+            <MenuItem Icon="&#xEDE1;" Header="Export paths as text…" Command="{Binding ExportText}"/>
+            <MenuItem Icon="&#xEDE1;" Header="Export selected as CSV…" Command="{Binding ExportSelectedCsv}" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}"/>
+            <MenuItem Icon="&#xEDE1;" Header="Export selected paths as text…" Command="{Binding ExportSelectedText}" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}"/>
         </ContextMenu>
-
-        <DataTemplate DataType="{x:Type vm:ConfirmDialog}">
-            <StackPanel>
-                <TextBlock FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title}"/>
-                <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource Secondary}" Text="{Binding Message}"/>
-                <Border Margin="0,14,0,0" Padding="10,6,0,6" CornerRadius="6" Background="{DynamicResource Hover}">
-                    <Border.Style>
-                        <Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding Items.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
-                    </Border.Style>
-                    <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding ListedItems}" Focusable="False">
-                            <ItemsControl.ItemTemplate><DataTemplate><TextBlock Margin="0,2" TextTrimming="CharacterEllipsis" Text="{Binding}" ToolTip="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-                </Border>
-                <StackPanel Margin="0,20,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="DialogCancel" AutomationProperties.AutomationId="DialogCancel" Style="{StaticResource Outlined}" Content="{Binding CancelText}" Command="{Binding Cancel}"/>
-                    <Button x:Name="DialogConfirm" AutomationProperties.AutomationId="DialogConfirm" Margin="8,0,0,0" Content="{Binding ConfirmText}" Command="{Binding Confirm}" c:Ui.FocusOnLoad="True">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource Primary}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsDanger}" Value="True"><Setter Property="Background" Value="{DynamicResource Danger}"/></DataTrigger>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions><Condition Binding="{Binding IsDanger}" Value="True"/><Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/></MultiDataTrigger.Conditions>
-                                        <Setter Property="Background" Value="{DynamicResource DangerHover}"/>
-                                    </MultiDataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                </StackPanel>
-            </StackPanel>
-        </DataTemplate>
-
-        <DataTemplate DataType="{x:Type vm:ConflictDialog}">
-            <StackPanel>
-                <TextBlock FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Title}"/>
-                <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource Secondary}" Text="{Binding Message}"/>
-                <Border Margin="0,14,0,0" Padding="12,10" CornerRadius="6" Background="{DynamicResource Hover}">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
-                        <TextBlock Foreground="{DynamicResource Secondary}" Text="{Binding NewLabel}"/>
-                        <TextBlock Grid.Column="1" Text="{Binding NewInfo}"/>
-                        <TextBlock Grid.Row="2" Foreground="{DynamicResource Secondary}" Text="Already there"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ExistingInfo}"/>
-                    </Grid>
-                </Border>
-                <CheckBox AutomationProperties.AutomationId="ApplyToAll" Margin="0,14,0,0" HorizontalAlignment="Left" Content="{Binding ApplyText}" IsChecked="{Binding ApplyToAll}" Visibility="{Binding HasMore, Converter={StaticResource ShowWhen}}"/>
-                <DockPanel Margin="0,20,0,0" LastChildFill="False">
-                    <Button AutomationProperties.AutomationId="ConflictCancel" Content="Cancel" Command="{Binding Cancel}"/>
-                    <Button AutomationProperties.AutomationId="ConflictKeepBoth" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Primary}" Content="Keep both" Command="{Binding KeepBoth}" c:Ui.FocusOnLoad="True"/>
-                    <Button AutomationProperties.AutomationId="ConflictSkip" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource Outlined}" Content="Skip" Command="{Binding Skip}"/>
-                    <Button AutomationProperties.AutomationId="ConflictReplace" DockPanel.Dock="Right" Style="{StaticResource Outlined}" Content="{Binding ReplaceText}" Command="{Binding Replace}" Visibility="{Binding CanReplace, Converter={StaticResource ShowWhen}}"/>
-                </DockPanel>
-            </StackPanel>
-        </DataTemplate>
+        <ContextMenu x:Key="BrowseMenu" x:Shared="False">
+            <MenuItem Icon="&#xE8A5;" Header="Files…" Command="{Binding BrowseFiles}"/>
+            <MenuItem Icon="&#xE8B7;" Header="Folders…" Command="{Binding BrowseFolder}"/>
+            <Separator/>
+            <MenuItem Icon="&#xE8B5;" Header="Import a list…" Command="{Binding Import}"/>
+        </ContextMenu>
+        <Style x:Key="Field" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root">
@@ -116,73 +87,142 @@
                 <Button x:Name="MinimizeButton" DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Content="&#xE921;" AutomationProperties.Name="Minimize" Click="OnMinimize"/>
                 <ToggleButton x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,6,0" Content="&#xE713;" ToolTip="Settings"
                               AutomationProperties.Name="Settings" WindowChrome.IsHitTestVisibleInChrome="True"/>
-                <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" HorizontalOffset="-200" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
+                <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" HorizontalOffset="-266" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
                        IsOpen="{Binding IsChecked, ElementName=SettingsButton}">
-                    <Border Width="260" Margin="8" Padding="14" CornerRadius="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    <Border Width="320" Margin="8" Padding="16" CornerRadius="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                             TextElement.Foreground="{DynamicResource Text}" TextElement.FontFamily="{StaticResource UiFont}">
                         <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.2"/></Border.Effect>
-                        <StackPanel>
-                            <TextBlock FontWeight="SemiBold" Text="Theme"/>
-                            <UniformGrid Margin="0,8,0,0" Rows="1">
-                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource Segment}" Content="System" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.System}}"/>
-                                <RadioButton x:Name="ThemeLight" Style="{StaticResource Segment}" Content="Light" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.Light}}"/>
-                                <RadioButton x:Name="ThemeDark" Style="{StaticResource Segment}" Content="Dark" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.Dark}}"/>
+                        <StackPanel KeyboardNavigation.TabNavigation="Cycle">
+                            <StackPanel.Resources><Style x:Key="Group" TargetType="TextBlock"><Setter Property="Margin" Value="0,18,0,0"/><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Secondary}"/></Style></StackPanel.Resources>
+                            <TextBlock FontSize="12" Foreground="{DynamicResource Secondary}" Text="Theme"/>
+                            <UniformGrid Margin="0,6,0,0" Rows="1">
+                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource Segment}" GroupName="Theme" Content="System" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.System}}"/>
+                                <RadioButton x:Name="ThemeLight" Style="{StaticResource Segment}" GroupName="Theme" Content="Light" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.Light}}"/>
+                                <RadioButton x:Name="ThemeDark" Style="{StaticResource Segment}" GroupName="Theme" Content="Dark" IsChecked="{Binding Theme, Converter={StaticResource EnumMatch}, ConverterParameter={x:Static s:AppTheme.Dark}}"/>
                             </UniformGrid>
-                            <CheckBox Margin="0,16,0,0" Content="Check as soon as I paste" IsChecked="{Binding CheckAfterPaste}"/>
-                            <TextBlock Margin="0,16,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Text="Pathly 0.1.0. Your paths are never saved."/>
+                            <TextBlock Style="{StaticResource Group}" Text="Input"/>
+                            <CheckBox Margin="0,8,0,0" Content="Check pasted paths automatically" IsChecked="{Binding CheckAfterPaste}"/>
+                            <CheckBox Margin="0,10,0,0" Content="Collapse the input after checking" IsChecked="{Binding CollapseAfterCheck}"/>
+                            <TextBlock Style="{StaticResource Group}" Text="Columns"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <CheckBox Margin="0,0,18,0" Content="Location" IsChecked="{Binding ShowLocation}"/>
+                                <CheckBox Margin="0,0,18,0" Content="Size" IsChecked="{Binding ShowSize}"/>
+                                <CheckBox Content="Modified" IsChecked="{Binding ShowModified}"/>
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Group}" Text="Copy and move destinations"/>
+                            <DockPanel Margin="0,4,0,0">
+                                <Button x:Name="ClearDestinationsButton" DockPanel.Dock="Right" Height="26" Margin="8,0,-6,0" Padding="6,0" Content="Clear" Foreground="{DynamicResource AccentText}" ToolTip="Forget recent destinations" Command="{Binding ClearDestinations}" IsEnabled="{Binding HasDestinations}"/>
+                                <CheckBox VerticalAlignment="Center" Content="Remember after closing" IsChecked="{Binding RememberDestinations}"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Group}" Text="Global shortcut"/>
+                            <DockPanel Margin="0,4,0,0">
+                                <Border DockPanel.Dock="Right" Style="{StaticResource Field}" CornerRadius="6" Height="28" Width="112" Margin="8,0,0,0">
+                                    <TextBox x:Name="ShortcutBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="12" Text="{Binding Shortcut, Mode=OneWay}" ToolTip="Click, then press the keys to use" AutomationProperties.Name="Shortcut keys" PreviewKeyDown="OnShortcutKeyDown"/>
+                                </Border>
+                                <CheckBox x:Name="ShortcutToggle" VerticalAlignment="Center" Content="Bring Pathly to front" IsChecked="{Binding ShortcutEnabled}"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ShortcutProblem" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Error}" Text="{Binding ShortcutProblem}" Visibility="{Binding ShortcutProblem, Converter={StaticResource ShowWhen}}"/>
+                            <Border Height="1" Margin="0,16,0,8" Background="{DynamicResource Line}"/>
+                            <DockPanel>
+                                <Button x:Name="ResetButton" DockPanel.Dock="Right" Margin="8,0,-6,0" Height="26" Padding="6,0" Content="Reset" ToolTip="Restore the default preferences" Foreground="{DynamicResource AccentText}" Command="{Binding ResetPreferences}"/>
+                                <TextBlock x:Name="AboutText" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}"/>
+                            </DockPanel>
                         </StackPanel>
                     </Border>
                 </Popup>
             </DockPanel>
 
-            <!-- Input -->
-            <Border x:Name="InputFrame" Grid.Row="1" Margin="16,4,16,0" CornerRadius="8" Background="{DynamicResource Surface}" BorderThickness="1">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-                        <Style.Triggers><DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=InputBox}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers>
+            <!-- Input. With no results it is the page; with results it is a panel that folds into the bar below. -->
+            <StackPanel x:Name="InputPanel" Visibility="{Binding IsEditorVisible, Converter={StaticResource ShowWhen}}">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Grid.Row" Value="1"/>
+                        <Setter Property="Margin" Value="16,4,16,0"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                <Setter Property="Grid.RowSpan" Value="3"/>
+                                <Setter Property="MaxWidth" Value="680"/>
+                                <Setter Property="Margin" Value="24,0,24,24"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </DataTrigger>
+                        </Style.Triggers>
                     </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <TextBox x:Name="InputBox" Padding="10,10,2,4" MinHeight="56" MaxHeight="128" FontSize="14" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             MaxLength="0" UndoLimit="50" AutomationProperties.Name="Paths and URLs" Text="{Binding InputText, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock Margin="13,10,12,0" FontSize="14" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="Paste file paths, folder paths or URLs, one per line"
-                               Visibility="{Binding InputText, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
-                    <DockPanel Grid.Row="1" Margin="13,0,8,8" LastChildFill="True">
-                        <Grid DockPanel.Dock="Right" Margin="6,0,0,0">
-                            <Button x:Name="CheckButton" MinWidth="84" Style="{StaticResource Primary}" Content="Check" Command="{Binding Check}" Visibility="{Binding IsChecking, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
-                            <Button x:Name="StopButton" MinWidth="84" Style="{StaticResource Outlined}" Content="Stop" Command="{Binding StopCheck}" Visibility="{Binding IsChecking, Converter={StaticResource ShowWhen}}"/>
+                </StackPanel.Style>
+                <StackPanel Margin="2,0,0,16" Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}">
+                    <TextBlock x:Name="EmptyHeading" FontSize="22" FontWeight="SemiBold" Text="Check files and folders"/>
+                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Text="Paste a list of paths or links to see what exists, then open, copy, move or download it."/>
+                </StackPanel>
+                <Border x:Name="InputFrame" Style="{StaticResource Field}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Bottom" Margin="13,4,8,8">
+                            <Grid DockPanel.Dock="Right" Margin="6,0,0,0" Visibility="{Binding InputText, Converter={StaticResource ShowWhen}}">
+                                <Button x:Name="CheckButton" MinWidth="84" Style="{StaticResource Primary}" Content="Check" ToolTip="Check these paths (Enter)" Command="{Binding Check}" Visibility="{Binding IsNotChecking, Converter={StaticResource ShowWhen}}"/>
+                                <Button x:Name="StopButton" MinWidth="84" Style="{StaticResource Outlined}" Content="Stop" ToolTip="Stop checking (Esc)" Command="{Binding StopCheck}" Visibility="{Binding IsChecking, Converter={StaticResource ShowWhen}}"/>
+                            </Grid>
+                            <Button x:Name="PasteButton" DockPanel.Dock="Right" Margin="6,0,0,0" Content="Paste paths" ToolTip="Add paths from the clipboard to the list (Ctrl+V). No files are moved or copied." Command="{Binding Paste}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource Outlined}">
+                                        <Style.Triggers><DataTrigger Binding="{Binding InputText}" Value=""><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="Browse…" ToolTip="Choose files or folders to check" Click="OnBrowse"/>
+                            <Button x:Name="ClearButton" DockPanel.Dock="Right" Content="Clear" ToolTip="Clear the input and the list. Files aren’t touched." Command="{Binding Clear}" Visibility="{Binding InputText, Converter={StaticResource ShowWhen}}"/>
+                            <Button x:Name="CollapseButton" DockPanel.Dock="Right" Content="Collapse" ToolTip="Hide the input (Esc)" Command="{Binding CollapseInput}" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}"/>
+                            <TextBlock x:Name="InputHint" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding InputHint}" AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                        <Grid>
+                            <TextBox x:Name="InputBox" Padding="10,10,2,4" Height="132" FontSize="14" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                     MaxLength="0" UndoLimit="50" AutomationProperties.Name="Paths and links" Text="{Binding EditorText, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock Margin="13,10,12,0" FontSize="14" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="File paths, folder paths or links, one per line"
+                                       Visibility="{Binding Text, ElementName=InputBox, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
                         </Grid>
-                        <c:ActionButton x:Name="PasteButton" DockPanel.Dock="Right" Glyph="&#xE77F;" Label="Paste" ToolTip="Paste paths or copied files" Command="{Binding Paste}"/>
-                        <Button x:Name="ClearButton" DockPanel.Dock="Right" Content="Clear" ToolTip="Clear the input and the list. Files aren’t touched." Command="{Binding Clear}"/>
-                        <TextBlock x:Name="InputHint" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding InputHint}" AutomationProperties.LiveSetting="Polite"/>
                     </DockPanel>
-                </Grid>
+                </Border>
+                <TextBlock Margin="2,12,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Text="Enter to check  ·  Shift+Enter for a new line  ·  or drop files and folders anywhere in this window"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}"/>
+            </StackPanel>
+
+            <!-- Collapsed input -->
+            <Border x:Name="InputBar" Grid.Row="1" Height="42" Margin="16,4,16,0" Style="{StaticResource Field}" Visibility="{Binding IsInputCollapsed, Converter={StaticResource ShowWhen}}">
+                <DockPanel Margin="13,0,5,0">
+                    <Button x:Name="BarPasteButton" DockPanel.Dock="Right" Height="30" Margin="6,0,0,0" Style="{StaticResource Outlined}" Content="Paste paths" ToolTip="Add paths from the clipboard to the list (Ctrl+V). No files are moved or copied." Command="{Binding Paste}"/>
+                    <Button x:Name="ExpandButton" DockPanel.Dock="Right" Height="30" Content="Edit list" ToolTip="Show and edit everything you entered (Ctrl+L)" Command="{Binding ExpandInput}"/>
+                    <Button x:Name="BarStopButton" DockPanel.Dock="Right" Height="30" Content="Stop" ToolTip="Stop checking (Esc)" Command="{Binding StopCheck}" Visibility="{Binding IsChecking, Converter={StaticResource ShowWhen}}"/>
+                    <TextBlock x:Name="BarHint" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding InputHint}" AutomationProperties.LiveSetting="Polite"/>
+                    <Border Width="1" Margin="13,11,0,11" Background="{DynamicResource Line}"/>
+                    <Grid>
+                        <TextBox x:Name="QuickAdd" Padding="10,0,4,0" VerticalAlignment="Center" VerticalContentAlignment="Center" AutomationProperties.Name="Add a path or link"/>
+                        <TextBlock Margin="13,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="Add a path or link" Visibility="{Binding Text, ElementName=QuickAdd, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
+                    </Grid>
+                </DockPanel>
             </Border>
 
-            <!-- Summary, filters and search -->
+            <!-- Filters and search -->
             <DockPanel Grid.Row="2" Margin="16,8,16,8" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
-                <Border x:Name="SearchFrame" DockPanel.Dock="Right" Width="200" Height="30" CornerRadius="6" Background="{DynamicResource Surface}" BorderThickness="1">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-                            <Style.Triggers><DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=SearchBox}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <Grid>
-                        <TextBlock Style="{StaticResource Glyph}" Margin="9,0,0,0" FontSize="12" Foreground="{DynamicResource Secondary}" Text="&#xE721;"/>
-                        <TextBlock Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Secondary}" Text="Search results" Visibility="{Binding Text, ElementName=SearchBox, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
-                        <TextBox x:Name="SearchBox" Padding="26,0,6,0" VerticalContentAlignment="Center" VerticalAlignment="Center" ToolTip="Search results (Ctrl+F)" AutomationProperties.Name="Search results" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
-                    </Grid>
-                </Border>
-                <ItemsControl x:Name="FilterBar" ItemsSource="{Binding Filters}" Focusable="False">
+                <DockPanel x:Name="SearchRow" DockPanel.Dock="Right">
+                    <Button x:Name="ListMenuButton" DockPanel.Dock="Right" Margin="4,0,-4,0" Style="{StaticResource IconButton}" Content="&#xE712;" ToolTip="List actions, import and export" AutomationProperties.Name="List actions" Click="OnListMenu"/>
+                    <Border x:Name="SearchFrame" Width="200" Height="30" CornerRadius="6" Style="{StaticResource Field}">
+                        <Grid>
+                            <TextBlock Style="{StaticResource Glyph}" Margin="9,0,0,0" FontSize="12" Foreground="{DynamicResource Secondary}" Text="&#xE721;"/>
+                            <TextBlock Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Secondary}" Text="Search results" Visibility="{Binding Text, ElementName=SearchBox, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
+                            <TextBox x:Name="SearchBox" Padding="26,0,6,0" VerticalContentAlignment="Center" VerticalAlignment="Center" ToolTip="Search results (Ctrl+F)" AutomationProperties.Name="Search results" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+                <ItemsControl x:Name="FilterBar" ItemsSource="{Binding Filters}" Focusable="False" VerticalAlignment="Center">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel VerticalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <RadioButton Style="{StaticResource Segment}" GroupName="Filters" IsChecked="{Binding IsActive, Mode=OneWay}" Command="{Binding Select}" AutomationProperties.Name="{Binding Label}" Visibility="{Binding IsVisible, Converter={StaticResource ShowWhen}}">
-                                <TextBlock><Run Text="{Binding Label, Mode=OneTime}"/><Run Text="  "/><Run FontWeight="SemiBold" Text="{Binding Count, Mode=OneWay, StringFormat=N0}"/></TextBlock>
+                            <RadioButton x:Name="Pill" Style="{StaticResource Segment}" GroupName="Filters" IsChecked="{Binding IsActive, Mode=OneWay}" Command="{Binding Select}" AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding Count}">
+                                <TextBlock><Run Text="{Binding Label, Mode=OneTime}"/><Run Text=" "/><Run x:Name="Number" FontSize="12" Text="{Binding Count, Mode=OneWay, StringFormat=N0}"/></TextBlock>
                             </RadioButton>
+                            <DataTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions><Condition Binding="{Binding Count}" Value="0"/><Condition Binding="{Binding IsActive}" Value="False"/></MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Pill" Property="Opacity" Value="0.55"/>
+                                </MultiDataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -192,35 +232,35 @@
             <Border Grid.Row="3" Margin="16,0" CornerRadius="8" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
                 <Grid>
                     <c:ResultsList x:Name="Results" ItemsSource="{Binding View}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" SelectionMode="Extended" AutomationProperties.Name="Results"
-                                   ContextMenu="{StaticResource RowMenu}" SelectionChanged="OnSelectionChanged" MouseDoubleClick="OnRowDoubleClick" SizeChanged="OnResultsSizeChanged"
+                                   SelectionChanged="OnSelectionChanged" MouseDoubleClick="OnRowDoubleClick" SizeChanged="OnResultsSizeChanged"
                                    GridViewColumnHeader.Click="OnHeaderClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0.5" VirtualizingPanel.CacheLengthUnit="Page">
                         <ListView.View>
                             <GridView AllowsColumnReorder="False">
-                                <GridViewColumn Width="40">
+                                <GridViewColumn x:Name="CheckColumn" Width="40">
                                     <GridViewColumn.Header><CheckBox x:Name="SelectAllBox" Margin="4,0,0,0" ToolTip="Select or deselect all" AutomationProperties.Name="Select all" Checked="OnSelectAllToggled" Unchecked="OnSelectAllToggled"/></GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate><CheckBox Margin="4,0,0,0" Focusable="False" AutomationProperties.Name="{Binding Name}" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListViewItem}}"/></DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn>
+                                <GridViewColumn x:Name="NameColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Name}" Content="Name"/></GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
                                             <DockPanel>
                                                 <Image Width="16" Height="16" Margin="0,0,9,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip="{Binding FullText}"/>
+                                                <c:MiddleEllipsisText VerticalAlignment="Center" FontSize="14" Text="{Binding Name}" ToolTip="{Binding FullText}"/>
                                             </DockPanel>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn>
+                                <GridViewColumn x:Name="LocationColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Location}" Content="Location"/></GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
-                                        <DataTemplate><TextBlock TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding Location}" ToolTip="{Binding FullText}"/></DataTemplate>
+                                        <DataTemplate><c:MiddleEllipsisText FontSize="12.5" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Location}" ToolTip="{Binding FullText}"/></DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn>
+                                <GridViewColumn x:Name="StatusColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Status}" Content="Status"/></GridViewColumn.Header>
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
@@ -236,33 +276,33 @@
                                                     </Style>
                                                 </StackPanel.Style>
                                                 <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="{Binding StatusGlyph}"/>
-                                                <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" Text="{Binding StatusText}"/>
+                                                <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" FontSize="12.5" Text="{Binding StatusText}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Tone}" Value="Success"><Setter Property="Foreground" Value="{DynamicResource Secondary}"/></DataTrigger></Style.Triggers></Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </StackPanel>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn>
-                                    <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Size}" Content="Size"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                <GridViewColumn x:Name="SizeColumn">
+                                    <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Size}" Content="Size" HorizontalContentAlignment="Right"/></GridViewColumn.Header>
+                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Margin="0,0,6,0" TextAlignment="Right" FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn>
+                                <GridViewColumn x:Name="ModifiedColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Modified}" Content="Modified"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding ModifiedText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock TextTrimming="CharacterEllipsis" FontSize="12.5" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding ModifiedText}"/></DataTemplate></GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                             </GridView>
                         </ListView.View>
                     </c:ResultsList>
                     <ProgressBar VerticalAlignment="Top" Margin="8,0" Value="{Binding CheckPercent, Mode=OneWay}" Visibility="{Binding IsChecking, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Checking progress"/>
-                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="No results match this filter or search." Visibility="{Binding HasVisibleResults, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasVisibleResults, Converter={StaticResource ShowWhen}, ConverterParameter=not}">
+                        <TextBlock HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}" Text="Nothing matches this filter or search."/>
+                        <Button x:Name="ClearFiltersButton" Margin="0,8,0,0" HorizontalAlignment="Center" Content="Show everything" Foreground="{DynamicResource AccentText}" Command="{Binding ClearFilters}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
-
-            <!-- Empty state -->
-            <StackPanel Grid.Row="2" Grid.RowSpan="2" Margin="32,0" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}, ConverterParameter=not}">
-                <TextBlock HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" Text="Paste, check, act"/>
-                <TextBlock Margin="0,8,0,0" MaxWidth="400" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20" Foreground="{DynamicResource Secondary}"
-                           Text="Press Ctrl+V to paste a list of paths, or drop files and folders anywhere in this window."/>
-            </StackPanel>
 
             <!-- Operation progress and notices -->
             <Grid Grid.Row="4" Margin="16,8,16,0">
@@ -306,48 +346,50 @@
                 </Border>
             </Grid>
 
-            <!-- Action bar -->
-            <Grid Grid.Row="5" Height="48" Margin="12,0">
+            <!-- Action bar. Counts appear on a button when it covers only part of the selection. -->
+            <Grid Grid.Row="5" Height="48" Margin="12,0" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
                 <DockPanel LastChildFill="False" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}">
                     <TextBlock x:Name="SelectionText" Margin="8,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding SelectionText}"/>
-                    <c:ActionButton x:Name="MoreButton" DockPanel.Dock="Right" Glyph="&#xE712;" Label="More" ShowLabel="False" ToolTip="More actions" ContextMenu="{StaticResource RowMenu}" Click="OnOpenMenu"/>
-                    <c:ActionButton x:Name="DeleteButton" DockPanel.Dock="Right" Glyph="&#xE74D;" Label="Delete" ShowLabel="{Binding ShowLabels}" Foreground="{DynamicResource Error}" ToolTip="Move the files to the Recycle Bin (Del)" Command="{Binding Delete}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}"/>
-                    <c:ActionButton x:Name="RemoveButton" DockPanel.Dock="Right" Glyph="&#xE711;" Label="Remove from list" ShowLabel="{Binding ShowLabels}" ToolTip="Remove these entries from the list. Files aren’t touched." Command="{Binding RemoveSelected}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
+                    <c:ActionButton x:Name="DeleteButton" DockPanel.Dock="Right" Glyph="&#xE74D;" Label="{Binding DeleteLabel}" ShowLabel="{Binding ShowLabels}" Foreground="{DynamicResource Error}" ToolTip="Move the files to the Recycle Bin (Del)" Command="{Binding Delete}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}"/>
+                    <Border DockPanel.Dock="Right" Width="1" Margin="8,15" Background="{DynamicResource Line}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}">
-                        <c:ActionButton x:Name="OpenButton" Glyph="&#xE8E5;" Label="Open" ShowLabel="{Binding ShowLabels}" ToolTip="Open (Enter)" Command="{Binding Open}"/>
-                        <c:ActionButton x:Name="RevealButton" Glyph="&#xE838;" Label="Show in folder" ShowLabel="{Binding ShowLabels}" ToolTip="Open the containing folder and select the item" Command="{Binding Reveal}"/>
-                        <c:ActionButton x:Name="CopyButton" Glyph="&#xE8C8;" Label="Copy" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files, ready to paste in Explorer (Ctrl+C)" Command="{Binding CopyFiles}"/>
-                        <c:ActionButton x:Name="CutButton" Glyph="&#xE8C6;" Label="Cut" ShowLabel="{Binding ShowLabels}" ToolTip="Cut the files, ready to paste in Explorer (Ctrl+X)" Command="{Binding CutFiles}"/>
-                        <c:ActionButton x:Name="CopyToButton" Glyph="&#xF413;" Label="Copy to…" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files to a folder you choose" Command="{Binding CopyTo}"/>
-                        <c:ActionButton x:Name="MoveToButton" Glyph="&#xE8DE;" Label="Move to…" ShowLabel="{Binding ShowLabels}" ToolTip="Move the files to a folder you choose" Command="{Binding MoveTo}"/>
+                        <c:ActionButton x:Name="CopyButton" Glyph="&#xE8C8;" Label="{Binding CopyLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files, ready to paste in Explorer (Ctrl+C)" Command="{Binding CopyFiles}"/>
+                        <c:ActionButton x:Name="CutButton" Glyph="&#xE8C6;" Label="{Binding CutLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Cut the files, ready to paste in Explorer (Ctrl+X)" Command="{Binding CutFiles}"/>
+                        <c:ActionButton x:Name="CopyToButton" Glyph="&#xF413;" Label="{Binding CopyToLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the files to a folder you choose" Click="OnCopyTo"/>
+                        <c:ActionButton x:Name="MoveToButton" Glyph="&#xE8DE;" Label="{Binding MoveToLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Move the files to a folder you choose" Click="OnMoveTo"/>
                     </StackPanel>
-                    <c:ActionButton x:Name="DownloadButton" Glyph="&#xE896;" Label="Download…" ShowLabel="{Binding ShowLabels}" ToolTip="Download the online files to a folder you choose" Command="{Binding Download}" Visibility="{Binding HasOnline, Converter={StaticResource ShowWhen}}"/>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}, ConverterParameter=not}">
-                        <c:ActionButton x:Name="OpenLinkButton" Glyph="&#xE774;" Label="Open in browser" ShowLabel="{Binding ShowLabels}" ToolTip="Open in your default browser" Command="{Binding Open}" Visibility="{Binding HasOnline, Converter={StaticResource ShowWhen}}"/>
-                        <c:ActionButton x:Name="CopyPathsButton" Glyph="&#xE71B;" Label="Copy paths" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the full paths as text" Command="{Binding CopyPaths}"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasOnline, Converter={StaticResource ShowWhen}}">
+                        <c:ActionButton x:Name="DownloadButton" Glyph="&#xE896;" Label="{Binding DownloadLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Download the online files to a folder you choose" Command="{Binding Download}"/>
+                        <c:ActionButton x:Name="OpenLinkButton" Glyph="&#xE774;" Label="{Binding BrowserLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Open in your default browser" Command="{Binding Open}" Visibility="{Binding HasNoLocal, Converter={StaticResource ShowWhen}}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding HasOnlyUnavailable, Converter={StaticResource ShowWhen}}">
+                        <c:ActionButton x:Name="LocateButton" Glyph="&#xE721;" Label="{Binding LocateLabel}" ShowLabel="{Binding ShowLabels}" ToolTip="Search folders you choose for files with these names" Command="{Binding LocateSelected}" Visibility="{Binding HasMissing, Converter={StaticResource ShowWhen}}"/>
+                        <c:ActionButton x:Name="CopyPathsButton" Glyph="&#xE71B;" Label="Copy paths" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the full paths as text (Ctrl+Shift+C)" Command="{Binding CopyPaths}"/>
                         <c:ActionButton Glyph="&#xE72C;" Label="Recheck" ShowLabel="{Binding ShowLabels}" ToolTip="Check these entries again" Command="{Binding RecheckSelected}"/>
+                        <c:ActionButton x:Name="RemoveButton" Glyph="&#xE738;" Label="Remove from list" ShowLabel="{Binding ShowLabels}" ToolTip="Remove these entries from the list. Files aren’t touched." Command="{Binding RemoveSelected}"/>
                     </StackPanel>
+                    <c:ActionButton x:Name="MoreButton" Glyph="&#xE712;" Label="More actions" ShowLabel="False" ToolTip="More actions" Click="OnRowMenu"/>
                 </DockPanel>
                 <DockPanel LastChildFill="False" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}, ConverterParameter=not}">
-                    <DockPanel.Style>
-                        <Style TargetType="DockPanel"><Style.Triggers><DataTrigger Binding="{Binding HasItems}" Value="False"><Setter Property="Opacity" Value="0"/><Setter Property="IsEnabled" Value="False"/></DataTrigger></Style.Triggers></Style>
-                    </DockPanel.Style>
-                    <c:ActionButton x:Name="SelectAvailableButton" Glyph="&#xE762;" Label="Select all available" ToolTip="Select everything that was found, skipping missing and inaccessible entries" Command="{Binding SelectAvailable}"/>
-                    <c:ActionButton x:Name="RecheckAllButton" Glyph="&#xE72C;" Label="Recheck all" ToolTip="Check everything again (F5)" Command="{Binding RecheckAll}"/>
-                    <c:ActionButton x:Name="ListMoreButton" DockPanel.Dock="Right" Glyph="&#xE712;" Label="More" ShowLabel="False" ToolTip="More actions" ContextMenu="{StaticResource ListMenu}" Click="OnOpenMenu"/>
+                    <c:ActionButton x:Name="SelectAvailableButton" Glyph="&#xE762;" Label="{Binding SelectAvailableText}" ToolTip="Select everything that was found, leaving out missing and inaccessible entries" Command="{Binding SelectAvailable}"/>
+                    <c:ActionButton x:Name="CopyFoundButton" Glyph="&#xE8C8;" Label="{Binding CopyFoundFilesText}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the found files themselves, ready to paste in Explorer" Command="{Binding CopyFoundFiles}"/>
+                    <c:ActionButton x:Name="CopyMissingButton" Glyph="&#xE71B;" Label="{Binding CopyMissingPathsText}" ShowLabel="{Binding ShowLabels}" ToolTip="Copy the paths of missing entries as text" Command="{Binding CopyMissingPaths}"/>
+                    <c:ActionButton x:Name="RecheckAllButton" Glyph="&#xE72C;" Label="Recheck" ShowLabel="{Binding ShowLabels}" ToolTip="Check everything again (F5)" Command="{Binding RecheckAll}"/>
+                    <c:ActionButton x:Name="PasteFilesButton" DockPanel.Dock="Right" Glyph="&#xE77F;" Label="Paste files to…" ShowLabel="{Binding ShowLabels}" ToolTip="Copy or move the files on the clipboard into a folder you choose" Command="{Binding PasteFiles}"/>
+                    <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Secondary}" Text="{Binding ScopeNote}" Visibility="{Binding ShowLabels, Converter={StaticResource ShowWhen}}"/>
                 </DockPanel>
             </Grid>
         </Grid>
 
         <!-- Drop target feedback -->
         <Border x:Name="DropOverlay" Visibility="Collapsed" IsHitTestVisible="False" Margin="8" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource Accent}" Background="{DynamicResource Selected}" Opacity="0.94">
-            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}" Text="Drop to check"/>
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}" Text="Drop to add to the list"/>
         </Border>
 
         <!-- Confirmations and conflicts -->
         <Grid x:Name="DialogLayer" Background="{DynamicResource Scrim}" Visibility="{Binding Dialog, Converter={StaticResource ShowWhen}}" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
-            <Border Width="460" Margin="24" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="10" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
-                <ContentControl Focusable="False" Content="{Binding Dialog}"/>
+            <Border x:Name="DialogFrame" Margin="16" Padding="24" VerticalAlignment="Center" CornerRadius="10" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                <ContentControl x:Name="DialogHost" Focusable="False"/>
             </Border>
         </Grid>
     </Grid>

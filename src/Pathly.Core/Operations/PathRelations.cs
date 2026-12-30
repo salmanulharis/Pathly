@@ -48,9 +48,7 @@ public static class PathRelations
 
     private static (uint, uint, uint)? Identity(string path)
     {
-        const uint backupSemantics = 0x02000000; // needed to open directories
-        using var handle = NativeMethods.CreateFileW(NativeMethods.Extended(path), 0,
-            FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, backupSemantics, IntPtr.Zero);
+        using var handle = NativeMethods.OpenForIdentity(path);
         return !handle.IsInvalid && NativeMethods.GetFileInformationByHandle(handle, out var info)
             ? (info.VolumeSerial, info.IndexHigh, info.IndexLow) : null;
     }

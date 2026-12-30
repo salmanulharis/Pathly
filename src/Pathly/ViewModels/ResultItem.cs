@@ -12,17 +12,21 @@ public sealed class ResultItem(PathEntry entry) : Observable
 {
     private static readonly CheckResult Pending = new(Availability.Checking);
     private ImageSource? _icon;
-    private bool _iconRequested;
+    private bool _iconRequested, _isCut;
 
     public PathEntry Entry { get; private set; } = entry;
     public CheckResult Result { get; private set; } = new(Availability.NotChecked);
     /// <summary>Identifies the latest check, so results from superseded checks are ignored.</summary>
     public int CheckId { get; private set; }
 
+    /// <summary>On the clipboard as "cut": shown dimmed until it is pasted, as in Explorer.</summary>
+    public bool IsCut { get => _isCut; set => Set(ref _isCut, value); }
+
     public Availability Status => Result.Status;
     public bool IsUrl => Entry.Kind == EntryKind.Url;
     public bool IsFolder => Status == Availability.Folder;
     public bool ExistsLocally => Entry.IsFileSystem && Status is Availability.Found or Availability.Folder;
+    public bool IsMissingFile => Entry.IsFileSystem && Status == Availability.Missing;
     public bool IsDownloadable => IsUrl && Status == Availability.Online;
     public string FullText => Entry.Value;
 

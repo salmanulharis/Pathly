@@ -77,6 +77,9 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetVolumeNameForVolumeMountPointW(string mountPoint, StringBuilder volumeName, int length);
 
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path, uint length, uint flags);
+
     [DllImport("shell32", CharSet = CharSet.Unicode)]
     internal static extern int SHParseDisplayName(string name, IntPtr bindContext, out IntPtr pidl, uint attributesIn, out uint attributesOut);
 
@@ -90,6 +93,34 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Interface)]
     internal static extern IShellItem SHCreateItemFromParsingName(
         string path, IntPtr bindContext, [MarshalAs(UnmanagedType.LPStruct)] Guid iid);
+
+    private const uint BackupSemantics = 0x02000000; // needed to open directories
+
+    internal static SafeFileHandle OpenForIdentity(string path) => CreateFileW(Extended(path), 0,
+        FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics, IntPtr.Zero);
+
+    /// <summary>Where a path really leads once junctions, links and subst drives are resolved; null if it can't be opened.</summary>
+    internal static string? FinalPath(string path)
+    {
+        using var handle = OpenForIdentity(path);
+        if (handle.IsInvalid) return null;
+        var buffer = new StringBuilder(1024);
+        var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+        if (length > buffer.Capacity) length = GetFinalPathNameByHandleW(handle, buffer = new StringBuilder((int)length + 1), length + 1, 0);
+        if (length == 0) return null;
+        var final = buffer.ToString();
+        return final.StartsWith(@"\\?\UNC\", StringComparison.Ordinal) ? @"\\" + final[8..] : final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final[4..] : final;
+    }
+
+    /// <summary>True for junctions, symbolic links and mounted volumes, but not for cloud placeholders, which are real content.</summary>
+    internal static bool IsLink(string path)
+    {
+        const uint nameSurrogate = 0x20000000;
+        var handle = FindFirstFileW(Extended(path), out var found);
+        if (handle == -1) return false;
+        FindClose(handle);
+        return ((FileAttributes)found.Data.Attributes).HasFlag(FileAttributes.ReparsePoint) && (found.Reserved0 & nameSurrogate) != 0;
+    }
 
     /// <summary>Adds the \\?\ prefix only where it is needed, so ordinary paths keep ordinary semantics.</summary>
     internal static string Extended(string path)
