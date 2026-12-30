@@ -9,10 +9,10 @@ Nothing is published automatically. A push to `main` builds and checks all packa
 The workflow builds and checks the packages and stores them in a draft release. Only people who can write to the repository can see or download it. There is no tag yet, and the website ignores it.
 
 3. Copy the commit and the three checksums from the summary of the run into [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md). They tie the approval to these files.
-4. Add the time the build finished: the end of the step **Build and validate the packages**. This command shows it, with the number of the run from its address:
+4. Add the time the build finished: the end of the step **Build and validate the packages** in the job **Prepare the draft**. This command shows it, with the number of the run from its address:
 
    ```
-   gh api repos/salmanulharis/Pathly/actions/runs/<number>/jobs --jq '.jobs[].steps[] | select(.name == "Build and validate the packages") | .completed_at'
+   gh api repos/salmanulharis/Pathly/actions/runs/<number>/jobs --jq '.jobs[] | select(.name == "Prepare the draft") | .steps[] | select(.name == "Build and validate the packages") | .completed_at'
    ```
 
    No check from before that day counts. The workflow compares the time with the files inside the packages and with the time GitHub received them, so a wrong one is refused.
