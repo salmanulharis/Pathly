@@ -1,7 +1,23 @@
-# Pathly
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/pathly-logo-dark.svg">
+    <img src="brand/pathly-logo-light.svg" alt="Pathly" height="56">
+  </picture>
+</h1>
 
-Paste file paths, folder paths or links, see at once what exists, select, and act. A small Windows utility.
+Paste a list of file paths, folder paths or links, see at once what exists, select, and act. A small, free utility for Windows.
 
+[![CI](https://github.com/salmanulharis/Pathly/actions/workflows/ci.yml/badge.svg)](https://github.com/salmanulharis/Pathly/actions/workflows/ci.yml) · [Website](https://salmanulharis.github.io/Pathly/) · [MIT License](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/assets/screens/dark-selection.webp">
+  <img src="website/assets/screens/light-selection.webp" alt="Pathly with nine checked paths. Four files are selected, and the actions Copy, Cut, Copy to, Move to and Delete are at the bottom.">
+</picture>
+
+> [!IMPORTANT]
+> **There is no public download yet.** Deleting and moving files still have to be checked on real USB, external and network drives ([what is open](docs/HARDWARE-CHECKLIST.md)). Until then you can [build Pathly yourself](#build). If you do, try it with copies of unimportant files first.
+
+## How it works
 **Paste → Check → Select → Act**
 
 1. **Paste** any list: one path or link per line, quoted or not, from an e-mail, a log or a spreadsheet. Files copied in Explorer work too.
@@ -11,7 +27,20 @@ Paste file paths, folder paths or links, see at once what exists, select, and ac
 
 Buttons that act on real files are *Copy*, *Cut*, *Copy to…*, *Move to…*, *Paste files to…*, *Download…* and *Delete*, which asks first and uses the Recycle Bin. “Remove from list”, “Clear” and “Undo” only ever change the list.
 
-## Which download?
+<table>
+  <tr>
+    <td><img src="website/assets/screens/light-recycle.webp" alt="The question before files are moved to the Recycle Bin"></td>
+    <td><img src="website/assets/screens/dark-locate.webp" alt="Candidates for two missing files, in the dark theme"></td>
+  </tr>
+  <tr>
+    <td>Deleting asks first and only uses the Recycle Bin.</td>
+    <td>Missing files can be searched for by name.</td>
+  </tr>
+</table>
+
+## Installation
+These files will be on the [Releases](https://github.com/salmanulharis/Pathly/releases) page once the first version is approved.
+
 | | Portable | Installer | Lightweight |
 |---|---|---|---|
 | File | `Pathly-<version>-Portable-x64.zip` | `Pathly-<version>-Setup-x64.exe` | `Pathly-<version>-Lightweight-x64.zip` |
@@ -73,12 +102,21 @@ Needs the .NET 10 SDK, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for
     tests\Pathly.UiTests\bin\Debug\net10.0-windows\Pathly.UiTests.exe flow [part of a name]
     ...Pathly.UiTests.exe perf <scenario>                     # use a Release build; scenarios are listed in Perf.cs
     ...Pathly.UiTests.exe shots <folder>
+    ...Pathly.UiTests.exe site <folder>                       # the pictures for the website
 
-`flow` and `perf` run on a private Windows window station with its own clipboard and keyboard, so they can't touch yours. `shots` opens windows behind the others and never uses the clipboard. A few tests move files to this PC's own `\\localhost\C$` share, which Windows treats as another volume; they are skipped where it isn't available. All tests work in new, uniquely named folders. Tests of deletion put a few small files in the Recycle Bin and restore exactly those through the Shell.
+`flow` and `perf` run on a private Windows window station with its own clipboard and keyboard, so they can't touch yours. `shots` and `site` open windows behind the others and never use the clipboard. A few tests move files to this PC's own `\\localhost\C$` share, which Windows treats as another volume; they are skipped where it isn't available. All tests work in new, uniquely named folders. Tests of deletion put a few small files in the Recycle Bin and restore exactly those through the Shell.
 
 ## Layout
 - `src/Pathly.Core`: no UI. `Input` reads and writes lists, `Checking` finds out what exists, `Operations` copies, moves, recycles, downloads and locates.
 - `src/Pathly`: the WPF app.
 - `installer`: the Inno Setup script.
 - `tests/Pathly.Tests`, `tests/Pathly.UiTests`.
-- `docs`: release notes, and the checks that need real hardware.
+- `docs`: release notes, how releases are made, the checks that need real hardware, and the brand.
+- `brand`: the logo and the script that draws every version of it.
+- `website`: the product page, published by GitHub Pages.
+
+## Contributing and security
+Bug reports and small fixes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report anything that could lose or expose someone's files [privately](SECURITY.md).
+
+## License
+[MIT](LICENSE), © 2026 Salmanul Haris. Parts by others are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

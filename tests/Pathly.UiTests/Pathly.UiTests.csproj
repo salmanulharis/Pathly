@@ -10,7 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Pathly/Pathly.csproj" />
     <Compile Include="../Pathly.Tests/Fixtures.cs" Link="Fixtures.cs" />
-    <PackageReference Include="xunit.assert" Version="2.9.*" />
+    <PackageReference Include="xunit.assert" Version="2.9.3" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <Using Include="Xunit" />

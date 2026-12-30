@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
 $version = ([xml](Get-Content "$PSScriptRoot\Directory.Build.props")).Project.PropertyGroup[0].Version
 $native = 'D3DCompiler_47_cor3.dll', 'PenImc_cor3.dll', 'PresentationNative_cor3.dll', 'vcruntime140_cor3.dll', 'wpfgfx_cor3.dll'
-$expected = @{ Portable = @('Pathly.exe') + $native; Lightweight = 'Pathly.exe', 'READ ME FIRST.txt' }
+$expected = @{ Portable = @('Pathly.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt') + $native; Lightweight = 'Pathly.exe', 'LICENSE.txt', 'READ ME FIRST.txt' }
 
 if (-not $SkipInstaller) {
     if (-not $InnoCompiler) {
@@ -65,6 +65,13 @@ foreach ($kind in 'Portable', 'Lightweight') {
     if (Test-Path $out) { Remove-Item $out -Recurse -Force }
     dotnet publish "$PSScriptRoot\src\Pathly\Pathly.csproj" -c Release "-p:$kind=true" -o $out --nologo -v q
     if ($LASTEXITCODE) { throw "The $kind build failed." }
+    Copy-Item "$PSScriptRoot\LICENSE" "$out\LICENSE.txt"
+    if ($kind -eq 'Portable') {
+        # This version contains Microsoft's .NET runtime, so its terms and notices go with it.
+        $dotnet = Split-Path (Get-Command dotnet).Source
+        $notices = foreach ($file in "$PSScriptRoot\THIRD-PARTY-NOTICES.md", "$dotnet\LICENSE.txt", "$dotnet\ThirdPartyNotices.txt") { [IO.File]::ReadAllText($file).Trim() }
+        [IO.File]::WriteAllText("$out\THIRD-PARTY-NOTICES.txt", ($notices -join "`r`n`r`n$('=' * 80)`r`n`r`n") + "`r`n")
+    }
     if ($kind -eq 'Lightweight') {
         Set-Content (Join-Path $out 'READ ME FIRST.txt') -Encoding utf8 -Value "This version needs the .NET 10 Desktop Runtime (x64), free from Microsoft:`r`nhttps://dotnet.microsoft.com/download/dotnet/10.0`r`nIf it is missing, starting Pathly shows a message with the download link."
     }

@@ -2,7 +2,7 @@
 ; It needs no administrator rights and adds only: the program's own files, a Start menu shortcut, an optional desktop
 ; shortcut, and an entry in Settings > Apps. No services, startup entries, file types or Explorer extensions.
 ;
-; Expected on the command line: /DVersion=0.4.0 /DSource=<published portable folder> /DOutput=<folder>
+; Expected on the command line: /DVersion=<version> /DSource=<published portable folder> /DOutput=<folder>
 ; /DTrial builds a copy with an identity of its own, so installing and removing can be tried beside a real installation.
 
 #ifdef Trial
@@ -22,6 +22,9 @@ AppName={#Name}
 AppVersion={#Version}
 AppVerName={#Name} {#Version}
 AppPublisher=Pathly
+AppPublisherURL=https://salmanulharis.github.io/Pathly/
+AppSupportURL=https://github.com/salmanulharis/Pathly/issues
+AppUpdatesURL=https://github.com/salmanulharis/Pathly/releases
 VersionInfoVersion={#Version}
 VersionInfoDescription={#Name} Setup
 VersionInfoProductName={#Name}
@@ -34,6 +37,7 @@ MinVersion=10.0.17763
 OutputDir={#Output}
 OutputBaseFilename={#SetupFile}
 SetupIconFile=..\src\Pathly\Assets\Pathly.ico
+WizardSmallImageFile=Pathly-small.bmp
 UninstallDisplayIcon={app}\Pathly.exe
 UninstallDisplayName={#Name}
 #ifdef Trial
@@ -54,6 +58,8 @@ Name: desktop; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 ; Named one by one, so nothing unexpected is ever installed, and uninstalling removes exactly these.
 Source: "{#Source}\Pathly.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\D3DCompiler_47_cor3.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\PenImc_cor3.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\PresentationNative_cor3.dll"; DestDir: "{app}"; Flags: ignoreversion

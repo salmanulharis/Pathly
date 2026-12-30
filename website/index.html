@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Pathly: check a whole list of file paths at once, on Windows</title>
+<meta name="description" content="Pathly is a small, free Windows app. Paste a list of file paths, folders or links, see what really exists, and copy, move, download or recycle the ones you pick.">
+<link rel="canonical" href="https://salmanulharis.github.io/Pathly/">
+<meta name="theme-color" content="#F8FAFC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101318" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pathly for Windows">
+<meta property="og:description" content="Paste a list of paths. See what’s really there.">
+<meta property="og:url" content="https://salmanulharis.github.io/Pathly/">
+<meta property="og:image" content="https://salmanulharis.github.io/Pathly/assets/social-card.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The Pathly logo above a list of checked files">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="logo" href="./" aria-label="Pathly, start of page">
+    <img class="in-light" src="assets/logo-light.svg" alt="" width="137" height="36">
+    <img class="in-dark" src="assets/logo-dark.svg" alt="" width="137" height="36">
+  </a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#download">Download</a>
+    <a href="#help">Help</a>
+    <a href="https://github.com/salmanulharis/Pathly">GitHub</a>
+  </nav>
+  <button type="button" class="theme" id="theme" hidden>Dark</button>
+</header>
+
+<main id="main">
+  <section class="hero wrap">
+    <h1>Paste a list of paths. See what’s really there.</h1>
+    <p class="lead">Pathly is a small Windows app that checks every file, folder and link in a list at once. Then you copy, move, download or recycle the ones you pick.</p>
+    <div class="actions">
+      <a class="button main" id="hero-main" href="https://github.com/salmanulharis/Pathly">View the source on GitHub</a>
+      <a class="button" href="#workflow">See how it works</a>
+    </div>
+    <p class="note" id="hero-note">There is no public download yet. Deleting and moving files are still being checked on real USB and network drives.</p>
+    <div class="split">
+      <img src="assets/screens/light-results.webp" width="1680" height="1050" alt="Pathly in its light and dark themes, listing nine checked paths: files that were found, a folder, and two missing files" fetchpriority="high">
+      <img class="over" src="assets/screens/dark-results.webp" width="1680" height="1050" alt="">
+    </div>
+  </section>
+
+  <section id="workflow" class="wrap">
+    <h2>From a list to finished work</h2>
+    <p class="lead">These are pictures of the real app with sample files.</p>
+    <div class="tour">
+      <div class="tabs" id="tabs">
+        <a href="#paste">Paste</a><a href="#check">Check</a><a href="#select">Select</a><a href="#act">Act</a><a href="#locate">Locate</a><a href="#recycle">Recycle</a>
+      </div>
+      <div class="panel" id="paste">
+        <p>Paste paths from an e-mail, a log or a spreadsheet, one per line. Quotes are fine. Files copied in Explorer work too, and so does dropping them on the window.</p>
+        <img class="in-light" loading="lazy" src="assets/screens/light-start.webp" width="1680" height="1050" alt="The empty window with a box for file paths, folder paths or links">
+        <img class="in-dark" loading="lazy" src="assets/screens/dark-start.webp" width="1680" height="1050" alt="The empty window with a box for file paths, folder paths or links">
+      </div>
+      <div class="panel" id="check">
+        <p>Checking starts by itself. Each line shows whether it was found, is missing or is online, or why it couldn’t be reached. Filters separate files, folders, missing entries and problems.</p>
+        <img class="in-light" loading="lazy" src="assets/screens/light-results.webp" width="1680" height="1050" alt="Nine results with name, location, status, size and date. Two are marked Missing">
+        <img class="in-dark" loading="lazy" src="assets/screens/dark-results.webp" width="1680" height="1050" alt="Nine results with name, location, status, size and date. Two are marked Missing">
+      </div>
+      <div class="panel" id="select">
+        <p>Tick what you need, or take everything that is available with one click. The actions for your selection appear at the bottom, with the number of items and their size.</p>
+        <img class="in-light" loading="lazy" src="assets/screens/light-selection.webp" width="1680" height="1050" alt="Four files selected, with Copy, Cut, Copy to, Move to and Delete at the bottom">
+        <img class="in-dark" loading="lazy" src="assets/screens/dark-selection.webp" width="1680" height="1050" alt="Four files selected, with Copy, Cut, Copy to, Move to and Delete at the bottom">
+      </div>
+      <div class="panel" id="act">
+        <p>Copy or move the files to a folder, put them on the clipboard for Explorer, or drag them out. Windows does the copying, and Pathly reports what happened to each item.</p>
+        <img class="in-light" loading="lazy" src="assets/screens/light-copied.webp" width="1680" height="1050" alt="A message above the list confirms that four items were copied">
+        <img class="in-dark" loading="lazy" src="assets/screens/dark-copied.webp" width="1680" height="1050" alt="A message above the list confirms that four items were copied">
+      </div>
+      <div class="panel" id="locate">
+        <p>Files get moved. Choose a folder to search, and Pathly lists every file with the same name. You decide which one is right. Nothing on the disk changes.</p>
+        <img class="in-light" loading="lazy" src="assets/screens/light-locate.webp" width="1680" height="1050" alt="The Locate window with two candidates for one missing file and one for another">
+        <img class="in-dark" loading="lazy" src="assets/screens/dark-locate.webp" width="1680" height="1050" alt="The Locate window with two candidates for one missing file and one for another">
+      </div>
+      <div class="panel" id="recycle">
+        <p>Deleting always asks first and only ever uses the Recycle Bin. If Pathly can’t tell that an item will fit there, it leaves the item where it is.</p>
+        <img class="in-light" loading="lazy" src="assets/screens/light-recycle.webp" width="1680" height="1050" alt="A question listing four files before they are moved to the Recycle Bin">
+        <img class="in-dark" loading="lazy" src="assets/screens/dark-recycle.webp" width="1680" height="1050" alt="A question listing four files before they are moved to the Recycle Bin">
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="wrap">
+    <h2>What it does</h2>
+    <dl class="features">
+      <div><dt>Checks paths and links together</dt><dd>Local files, network folders, relative paths and web links, all in one list.</dd></div>
+      <div><dt>Selects what is available</dt><dd>Take every file that was found and leave the rest. Search and sort long lists.</dd></div>
+      <div><dt>Copies and moves safely</dt><dd>Before a file is replaced, you see both versions. If a copy would leave something out, you are told before it starts.</dd></div>
+      <div><dt>Recycles, never erases</dt><dd>There is no permanent delete. When recycling isn’t certain, for example on USB sticks and network folders, Pathly refuses.</dd></div>
+      <div><dt>Finds missing files</dt><dd>Search a folder for files that are no longer where the list says they are.</dd></div>
+      <div><dt>Imports and exports lists</dt><dd>Open TXT and CSV lists, pull paths out of ordinary text, and save the results for someone else.</dd></div>
+    </dl>
+  </section>
+
+  <section id="download" class="wrap">
+    <h2>Download</h2>
+    <p class="lead" id="download-status" role="status">Public downloads aren’t available yet. They will appear here once the checks on real USB, external and network drives are done. Until then you can read and build the source.</p>
+    <table class="downloads">
+      <caption class="hidden">The three versions of Pathly</caption>
+      <thead><tr><th scope="col">Version</th><th scope="col">Good for</th><th scope="col">Needs</th><th scope="col">Get it</th></tr></thead>
+      <tbody>
+        <tr data-kind="Portable-x64.zip"><th scope="row">Portable</th><td>Most people. Unzip and start.</td><td>Nothing else</td><td class="get">Not available yet</td></tr>
+        <tr data-kind="Setup-x64.exe"><th scope="row">Windows installer</th><td>A Start menu entry and easy removal</td><td>Nothing else, no administrator rights</td><td class="get">Not available yet</td></tr>
+        <tr data-kind="Lightweight-x64.zip"><th scope="row">Lightweight</th><td>PCs that already have .NET 10</td><td><a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 Desktop Runtime</a> (x64)</td><td class="get">Not available yet</td></tr>
+      </tbody>
+    </table>
+    <p>Pathly needs 64-bit Windows. It is developed and tested on Windows 11. It hasn’t been tested on Windows 10.</p>
+  </section>
+
+  <section id="help" class="wrap two">
+    <div>
+      <h2>Installing</h2>
+      <h3>Portable and Lightweight</h3>
+      <ol>
+        <li>Unzip the whole download into a folder of its own.</li>
+        <li>Start <code>Pathly.exe</code>. Keep the other files beside it.</li>
+        <li>To remove Pathly, delete the folder.</li>
+      </ol>
+      <h3>Installer</h3>
+      <ol>
+        <li>Run the setup file. It installs for your account only.</li>
+        <li>Start Pathly from the Start menu.</li>
+        <li>To remove it, open Settings, then Apps.</li>
+      </ol>
+      <h3>If Windows shows a warning</h3>
+      <p>Pathly isn’t signed with a paid certificate, so SmartScreen may say that it protected your PC. Compare the file with the published checksum first. If they match, choose “More info” and “Run anyway”.</p>
+      <pre tabindex="0"><code>Get-FileHash .\Pathly-*</code></pre>
+    </div>
+    <div>
+      <h2>Keyboard shortcuts</h2>
+      <table class="keys">
+        <caption class="hidden">Keyboard shortcuts</caption>
+        <thead class="hidden"><tr><th scope="col">Keys</th><th scope="col">Action</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>Ctrl</kbd> <kbd>V</kbd></td><td>Add the paths on the clipboard</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>L</kbd></td><td>Open the full input</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>F</kbd></td><td>Search the results</td></tr>
+          <tr><td><kbd>F5</kbd></td><td>Check everything again</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>C</kbd></td><td>Copy the selected files</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>X</kbd></td><td>Cut the selected files</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></td><td>Copy the selected paths as text</td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Open</td></tr>
+          <tr><td><kbd>Alt</kbd> <kbd>Enter</kbd></td><td>Show details</td></tr>
+          <tr><td><kbd>Del</kbd></td><td>Move to the Recycle Bin, after asking</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Z</kbd></td><td>Undo a change to the list</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="faq" class="wrap">
+    <h2>Questions</h2>
+    <div class="faq">
+      <details><summary>Does Pathly send my file names anywhere?</summary><p>No. It has no account, telemetry, update check or log. It contacts only the web addresses and network locations you put in the list.</p></details>
+      <details><summary>Why did it refuse to delete a file?</summary><p>Because it couldn’t be sure that Windows would put the file in the Recycle Bin. That is the case on network folders and removable drives, for items larger than the bin, and for drives whose bin size Windows hasn’t recorded. You can still delete such files in File Explorer.</p></details>
+      <details><summary>Does Undo bring files back?</summary><p>No. Undo in Pathly is for the list only. To undo a copy, a move or a deletion, press <kbd>Ctrl</kbd> <kbd>Z</kbd> in File Explorer, or restore the item from the Recycle Bin.</p></details>
+      <details><summary>What is the difference between “Copy” and “Copy to…”?</summary><p>“Copy” puts the files on the clipboard, so that you can paste them in Explorer. “Copy to…” asks for a folder and copies them there at once.</p></details>
+      <details><summary>Is there a version for Mac, Linux or the web?</summary><p>No. Pathly is built for Windows and uses its Recycle Bin and file copying.</p></details>
+      <details><summary>What does it cost?</summary><p>Nothing. Pathly is open source under the MIT License.</p></details>
+    </div>
+  </section>
+
+  <section id="privacy" class="wrap two">
+    <div>
+      <h2>Privacy and security</h2>
+      <ul>
+        <li>The paths you check, the links and the undo history are never saved.</li>
+        <li>Recent destinations are saved only if you turn that on.</li>
+        <li>Preferences are kept in one file in your own profile.</li>
+        <li>Private parts of links stay hidden in Details until you ask for them.</li>
+        <li>Nothing runs in the background after you close the window.</li>
+        <li>This website sets no cookies. It asks GitHub whether there is a new release.</li>
+      </ul>
+      <p>Found a security problem? <a href="https://github.com/salmanulharis/Pathly/security/policy">Report it privately</a>.</p>
+    </div>
+    <div>
+      <h2>Known limits</h2>
+      <ul>
+        <li>Another program can still change a file in the last few milliseconds before Windows acts on it.</li>
+        <li>FAT and exFAT drives record less about each file, so a swapped file is harder to notice there.</li>
+        <li>Links inside a copied folder arrive as empty folders. Pathly tells you before it starts.</li>
+        <li>On drives that can’t identify files, files are added but never replaced.</li>
+        <li>The program isn’t signed, so Windows may warn you when you first start it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="wrap close">
+    <h2>Open source, and open to help</h2>
+    <p class="lead">Pathly is written in C# with WPF. Bug reports, test results from unusual drives and small fixes are all welcome.</p>
+    <div class="actions">
+      <a class="button main" href="https://github.com/salmanulharis/Pathly">Open the repository</a>
+      <a class="button" href="https://github.com/salmanulharis/Pathly/blob/main/CONTRIBUTING.md">How to contribute</a>
+      <a class="button" href="https://github.com/salmanulharis/Pathly/issues">Report a problem</a>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><p>© 2026 Salmanul Haris. <a href="https://github.com/salmanulharis/Pathly/blob/main/LICENSE">MIT License</a>. Windows is a trademark of Microsoft. Pathly is not affiliated with Microsoft.</p></footer>
+<script src="site.js" defer></script>
+</body>
+</html>

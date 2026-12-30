@@ -31,6 +31,70 @@ internal static class Shots
         return 0;
     }
 
+    /// <summary>A few tidy scenes, sharp enough for high-resolution displays.</summary>
+    public static async Task<int> SiteAsync(string output)
+    {
+        _out = Directory.CreateDirectory(output).FullName;
+        _demo = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), "..", "Studio"));
+        if (Directory.Exists(_demo)) throw new IOException(_demo + " already exists, so it isn't used for sample data.");
+        Directory.CreateDirectory(_demo);
+        try
+        {
+            foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark })
+            {
+                var name = theme == AppTheme.Dark ? "dark" : "light";
+                string[] lines =
+                [
+                    Make(@"Atlas\Launch plan.docx", 48_213),
+                    Make(@"Atlas\Budget 2027.xlsx", 131_400),
+                    Directory.CreateDirectory(At(@"Atlas\Photography")).FullName,
+                    At(@"Atlas\Contract signed.pdf"),
+                    Make(@"Shared\Meeting notes.txt", 2_100),
+                    Make(@"Shared\Setup guide.md", 5_800),
+                    At(@"Brand\Old logo.png"),
+                    Make(@"Brand\Colour palette.png", 88_400),
+                    Make(@"Atlas\Photography\Harbour at dawn.jpg", 2_640_000),
+                ];
+                foreach (var (file, size) in new[] { (@"Archive\2025\Contract signed.pdf", 88_000), (@"Archive\2026\Contract signed.pdf", 91_500), (@"Archive\2026\Old logo.png", 7_300) }) Make(file, size);
+
+                var h = Open(theme);
+                ChangeDpi(h.Handle, 168, 1680, 1050);
+                await Save(h, name + "-start");
+                _ = h.Model.AddLines(lines);
+                await h.Checked();
+                await Task.Delay(800); // the icons arrive a little later
+                await Save(h, name + "-results");
+                h.Select(h.Model.Items[0], h.Model.Items[1], h.Model.Items[4], h.Model.Items[5]);
+                await Save(h, name + "-selection");
+
+                h.Model.CopyOrMoveTo(TransferKind.Copy, Directory.CreateDirectory(At("Delivery")).FullName);
+                await h.OperationDone();
+                await Save(h, name + "-copied");
+                h.Model.DismissNotice.Execute(null);
+
+                h.Model.Delete.Execute(null);
+                await h.DialogOpen();
+                await Save(h, name + "-recycle");
+                h.Model.Dialog!.Dismiss();
+                await Harness.Idle();
+
+                h.Model.PickFolders = _ => [At("Archive")];
+                h.Model.LocateAllMissing.Execute(null);
+                await h.DialogOpen();
+                var dialog = (LocateDialog)h.Model.Dialog!;
+                await Harness.Until(() => dialog.IsIdle && dialog.HasRows, "the matches");
+                dialog.Rows.OfType<LocateCandidate>().First(c => c.Path.Contains("2026")).IsChosen = true;
+                await Save(h, name + "-locate");
+                dialog.Close.Execute(null);
+                h.Window.Close();
+                await Harness.Idle();
+                Directory.Delete(At("Delivery"), true);
+            }
+        }
+        finally { Directory.Delete(_demo, true); }
+        return 0;
+    }
+
     private static string At(string relative) => Path.Combine(_demo, relative);
 
     private static string Make(string relative, int size = 1200, string content = "")

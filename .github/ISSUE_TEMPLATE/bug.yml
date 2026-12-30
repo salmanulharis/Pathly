@@ -1,0 +1,42 @@
+name: Something doesn't work
+description: Report a bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please replace real names and paths, and remove private parts of links. If files were lost, use the private report instead.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, and what happened?
+      placeholder: |
+        1. Pasted three paths
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pathly version
+      description: At the bottom of the settings. Say "built from source" if you built it yourself.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Windows + R and enter winver.
+    validations:
+      required: true
+  - type: dropdown
+    id: drive
+    attributes:
+      label: Where are the files?
+      multiple: true
+      options: [Internal drive, External USB drive, USB stick or memory card, Network folder, OneDrive or another cloud folder, Web link, Doesn't matter]

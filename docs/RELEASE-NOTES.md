@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.5.0
+
+The first version with public source code. The functions are the same as in 0.4.0.
+
+- New logo: a backslash and a slash, as in every path and link, that form a check mark. It replaces the icon of the program, the installer and the shortcuts.
+- The license and the notices for Microsoft's .NET are included in every download that contains it.
+- The installer's entry in Settings > Apps links to the website, the issue list and the releases.
+- Pathly gives its real version number when it checks a web link. Before, the number was fixed.
+
 ## 0.4.0
 
 No new features. This version makes file operations safer, polishes the wording, and adds an installer.

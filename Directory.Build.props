@@ -5,9 +5,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <Product>Pathly</Product>
     <Company>Pathly</Company>
+    <Copyright>Copyright (c) 2026 Salmanul Haris. MIT License.</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>

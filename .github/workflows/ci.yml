@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call: # the release workflow runs exactly these checks first
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore Pathly.slnx
+      - name: Build everything, including the UI tests
+        run: dotnet build Pathly.slnx -c Release --no-restore
+      - name: Unit and integration tests
+        run: dotnet test tests/Pathly.Tests -c Release --no-build --logger "trx;LogFileName=unit.trx" --results-directory TestResults
+      - name: Summary
+        if: always()
+        run: .github/scripts/test-summary.ps1 TestResults/unit.trx
+
+  package:
+    name: Package all three versions
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Get Inno Setup
+        run: .github/scripts/get-inno-setup.ps1
+      # Checks names, versions and contents, starts each build from its folder and from its zip, and compiles the installer.
+      # The results are deliberately not uploaded: files attached to a run are downloads anyone can use.
+      - name: Build and validate the packages
+        run: ./publish.ps1
+      - name: Release text
+        run: .github/scripts/release-text.ps1 -Out release.md
+      - name: Summary
+        run: |
+          "### Packages (validated, not published)`n" + '```' + "`n$(Get-Content artifacts/SHA256SUMS.txt -Raw)" + '```' >> $env:GITHUB_STEP_SUMMARY
