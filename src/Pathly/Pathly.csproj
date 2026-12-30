@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Pathly</AssemblyName>
+    <RootNamespace>Pathly</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Pathly.ico</ApplicationIcon>
+    <!-- A short-lived desktop utility gains more from a quick start than from long-run profiling or background GC. -->
+    <TieredPGO>false</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <AssemblyTitle>Pathly</AssemblyTitle>
+    <Description>Paste paths, check them, act on them.</Description>
+  </PropertyGroup>
+  <!-- Portable release: one self-contained executable plus WPF's native libraries beside it, so nothing is unpacked to %TEMP%. -->
+  <PropertyGroup Condition="'$(Portable)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Pathly.Core/Pathly.Core.csproj" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Resource Include="Assets\Pathly.ico" />
+  </ItemGroup>
+</Project>
