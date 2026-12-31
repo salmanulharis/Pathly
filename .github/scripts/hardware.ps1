@@ -26,5 +26,5 @@ $checks = @([regex]::Matches($text, '(?m)^\| (\d+) \| ([^|]+) \| ([^|]*) \|') | 
         IsDone = -not $contradicts -and ($isPassed -or ($what -eq 'Windows 10' -and $result -eq 'Not claimed'))
     }
 })
-if (($checks.Number -join ',') -ne ((1..12) -join ',')) { throw 'The checklist must contain the checks 1 to 12, in order.' }
+if (($checks.Number -join ',') -ne ((1..15) -join ',')) { throw 'The checklist must contain the checks 1 to 15, in order.' }
 [pscustomobject]@{ Approved = $approved[0].Groups[1].Value; Commit = $commit[0].Groups[1].Value; Built = $time; Files = $files; Checks = $checks }

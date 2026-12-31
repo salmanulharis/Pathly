@@ -131,9 +131,9 @@ try {
     Test-Gate 'A passed check becomes incomplete' "^REFUSED: These checks on real equipment aren't done: 2 External" { Push-Change { Edit-Checklist $args[0] '(reports as fixed \|) [^|]+' '$1 Simulated, open ' } }
     Test-Gate 'Passed without date and equipment' "^REFUSED: These checks.*3 Network" { Push-Change { Edit-Checklist $args[0] '(\| Network share \|) [^|]+' '$1 Passed over loopback ' } }
     Test-Gate 'Passed, but partly open' "^REFUSED: These checks.*3 Network" { Push-Change { Edit-Checklist $args[0] '(\| Network share \| [^|]+) \|' '$1, NAS open |' } }
-    Test-Gate 'An empty result' "^REFUSED: These checks.*10 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1  ' } }
-    Test-Gate 'Not claimed for anything but Windows 10' "^REFUSED: These checks.*10 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1 Not claimed ' } }
-    Test-Gate 'A check is missing' '^REFUSED: The checklist must contain the checks 1 to 12' { Push-Change { Edit-Checklist $args[0] '(?m)^\| 7 .*\n' '' } }
+    Test-Gate 'An empty result' "^REFUSED: These checks.*13 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1  ' } }
+    Test-Gate 'Not claimed for anything but Windows 10' "^REFUSED: These checks.*13 Narrator" { Push-Change { Edit-Checklist $args[0] '(\| Narrator \|) [^|]+' '$1 Not claimed ' } }
+    Test-Gate 'A check is missing' '^REFUSED: The checklist must contain the checks 1 to 15' { Push-Change { Edit-Checklist $args[0] '(?m)^\| 7 .*\n' '' } }
     Test-Gate 'No approval' '^REFUSED: .*does not approve 1\.0\.0' { Push-Change { Edit-Checklist $args[0] 'release: 1\.0\.0' 'release: none' } }
 
     # The days of the checks. The packages were built on day 0, from a commit of day -7.
