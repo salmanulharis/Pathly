@@ -767,6 +767,53 @@ internal static partial class Flow
         Assert.Contains(h.Item("sel10.txt"), list.SelectedItems.Cast<ResultItem>());
     }
 
+    private static async Task Headers_align_with_cell_content(Harness h, TempFolder t)
+    {
+        await Load(h, Enumerable.Range(0, 10).Select(i => t.File($"file{i:00}.txt")).ToArray());
+        var list = h.Get<ResultsList>("Results");
+        var view = (GridView)list.View;
+        var item = (ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+        var presenter = Harness.Descendants<GridViewRowPresenter>(item).First();
+        var headers = Harness.Descendants<GridViewColumnHeader>(list)
+            .Where(gh => gh.Role != GridViewColumnHeaderRole.Padding && gh.IsVisible).ToList();
+        var problems = new List<string>();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var label = pass == 0 ? "default" : "resized";
+            for (var ci = 0; ci < view.Columns.Count; ci++)
+            {
+                var col = view.Columns[ci];
+                var header = headers.FirstOrDefault(gh => gh.Column == col);
+                if (header is null) continue;
+
+                FrameworkElement? hc = Harness.Descendants<CheckBox>(header).FirstOrDefault()
+                    ?? (FrameworkElement?)Harness.Descendants<ContentPresenter>(header).FirstOrDefault();
+                var cell = System.Windows.Media.VisualTreeHelper.GetChild(presenter, ci) as FrameworkElement;
+                FrameworkElement? cc = cell is null ? null
+                    : (Harness.Descendants<CheckBox>(cell).FirstOrDefault()
+                        ?? Harness.Descendants<Image>(cell).FirstOrDefault()
+                        ?? (FrameworkElement?)Harness.Descendants<TextBlock>(cell).FirstOrDefault());
+                if (hc is null || cc is null) continue;
+
+                var hb = hc.TransformToAncestor(list).TransformBounds(new Rect(hc.RenderSize));
+                var cb = cc.TransformToAncestor(list).TransformBounds(new Rect(cc.RenderSize));
+
+                if (header.HorizontalContentAlignment == System.Windows.HorizontalAlignment.Right)
+                {
+                    if (Math.Abs(hb.Right - cb.Right) > 1) problems.Add($"{label}: {header.Content} right off by {hb.Right - cb.Right:F1}");
+                }
+                else
+                {
+                    if (Math.Abs(hb.Left - cb.Left) > 1) problems.Add($"{label}: {header.Content ?? "Check"} left off by {hb.Left - cb.Left:F1}");
+                }
+            }
+
+            if (pass == 0) { view.Columns[1].Width -= 100; await Harness.Idle(); }
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
     private static async Task Narrow_windows_show_the_location_under_the_name(Harness h, TempFolder t)
     {
         await Load(h, t.File("a.txt"));

@@ -338,7 +338,7 @@
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="SizeColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Size}" Content="Size" HorizontalContentAlignment="Right"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Margin="0,0,6,0" TextAlignment="Right" FontSize="13" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock TextAlignment="Right" FontSize="13" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="ModifiedColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Modified}" Content="Modified"/></GridViewColumn.Header>

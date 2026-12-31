@@ -348,4 +348,5 @@ internal static class Perf
 
         public void Dispose() => _stop.Cancel();
     }
+
 }
