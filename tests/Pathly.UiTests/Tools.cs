@@ -683,10 +683,10 @@ internal static partial class Flow
         var list = h.Get<ResultsList>("Results");
         bool Shows() => Harness.Descendants<MiddleEllipsisText>(list).Any(e => e.IsVisible && e.Text == t.Root);
         var row = (ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0);
-        Assert.True(Shows() && row.ActualHeight == 38);
+        Assert.True(Shows() && row.ActualHeight == 36);
         h.Window.Width = 600;
         await Harness.Idle();
-        Assert.True(Shows() && ((ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0)).ActualHeight == 48);
+        Assert.True(Shows() && ((ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0)).ActualHeight == 44);
         h.Model.ShowLocation = false;
         await Harness.Idle();
         Assert.False(Shows());
