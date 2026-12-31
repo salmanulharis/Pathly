@@ -46,7 +46,7 @@ Use only copies of unimportant files.
 
 **B. External disk.** Delete one small file. Either it is refused and still there, or it appears in the Recycle Bin and can be restored. Then lower that drive's Recycle Bin size in Windows below the size of a second test file, and delete that file: it must be refused. Repeat with a folder.
 
-**C. Cancel during transfer.** Copy a folder of about 1 GB to the USB stick (or another volume). Click Cancel while the progress dialog is showing. Every file must still exist at the source. Files already copied to the target are acceptable, but no file may be incomplete. Repeat with a move: every source file must still exist after cancelling.
+**C. Cancel during transfer.** Copy a folder of about 1 GB to the USB stick (or another volume). Click Cancel while the progress dialog is showing. Every file must still exist at the source. Files already copied to the target are acceptable, but no file may be incomplete. Repeat with a move: every file must be at the source or complete at the destination.
 
 **D. Unplug USB during MOVE.** Move a folder of about 1 GB to a USB drive. When approximately half of the files have transferred, unplug the USB cable. Every file must still exist at the source or be complete on the USB drive. Reconnect the drive and verify. Pathly must report a failure and stay usable.
 

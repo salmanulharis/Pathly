@@ -114,7 +114,7 @@
 
             <!-- Title bar -->
             <DockPanel LastChildFill="False">
-                <Image Width="16" Height="16" Margin="16,0,8,0" Source="Assets/Pathly.ico" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Width="16" Height="16" Margin="16,0,8,0" Source="Assets/Pathly-titlebar.png" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Pathly"/>
                 <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="&#xE8BB;" AutomationProperties.Name="Close" Click="OnClose">
                     <Button.Style>

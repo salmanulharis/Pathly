@@ -9,6 +9,7 @@ foreach ($name in 'GITHUB_REF', 'GITHUB_TOKEN') { Remove-Item "Env:$name" -Error
 $env:GITHUB_REPOSITORY = 'example/pathly'; $env:GH_TOKEN = 'not a real one'
 $env:GIT_CONFIG_NOSYSTEM = '1'; $env:GIT_CONFIG_GLOBAL = Join-Path $root 'no-settings'
 $packages = 'Pathly-1.0.0-Portable-x64.zip', 'Pathly-1.0.0-Lightweight-x64.zip', 'Pathly-1.0.0-Setup-x64.exe'
+$betaPackages = 'Pathly-0.9.0-Portable-x64.zip', 'Pathly-0.9.0-Lightweight-x64.zip', 'Pathly-0.9.0-Setup-x64.exe'
 
 # Made from a commit that is a week older. The checks are dated today, unless a test says otherwise.
 $global:day = [DateTime]::UtcNow.Date.AddDays(-3); $global:buildTime = $day.AddHours(12)
@@ -51,7 +52,7 @@ function gh {
         if ($global:onRead[$global:reads]) { & $global:onRead[$global:reads] }
         return ConvertTo-Json @($global:releases) -Depth 5
     }
-    if ($line -match '^release download v1\.0\.0 --repo example/pathly --dir (.+)$') { Copy-Item "$global:remote\*" $Matches[1]; return }
+    if ($line -match '^release download v\d+\.\d+\.\d+ --repo example/pathly --dir (.+)$') { Copy-Item "$global:remote\*" $Matches[1]; return }
     throw "The gate called gh in an unexpected way: $line"
 }
 
@@ -187,6 +188,66 @@ try {
     Test-That 'The last check runs before publishing, in the same job, and can''t be ignored' ($publish -match '(?s)verify-draft\.ps1 -Version \$env:VERSION -Folder draft\n.+--draft=false' -and $publish -notmatch 'continue-on-error|always\(\)|failure\(\)|\|\| ')
     Test-That 'Nothing else in the workflows publishes' (([regex]::Matches(($workflows.Values -join "`n"), 'draft=false')).Count -eq 1 -and $rest -match 'gh release create .+ --draft ' -and ([regex]::Matches(($workflows.Values -join "`n"), 'gh release (create|edit)|gh api -X|--method')).Count -eq 2)
     Test-That 'Only the release workflow may write' (@($workflows.Keys | Where-Object { $_ -ne 'release.yml' -and $workflows[$_] -match 'contents: write|write-all' }).Count -eq 0)
+
+    # Pre-release (beta) versions: < 1.0.0 may publish with open hardware checks.
+    $betaTemplate = Join-Path $root 'beta-template'
+    function New-BetaTemplate {
+        $remote = "$betaTemplate\assets"; $other = "$betaTemplate\other"
+        git init --quiet --bare --initial-branch=main "$betaTemplate\origin.git"
+        git init --quiet --initial-branch=main $other; git -C $other remote add origin '../origin.git'
+        Copy-Item "$source\.github" "$other\.github" -Recurse
+        Write-Text "$other\Directory.Build.props" '<Project><PropertyGroup><Version>0.9.0</Version></PropertyGroup><PropertyGroup /></Project>'
+        Write-Text "$other\src\app.cs" 'program'
+        $env:GIT_COMMITTER_DATE = "$(Format-Day -7)T12:00:00Z"
+        try { $global:betaBuilt = Save-Commit $other 'Build' } finally { Remove-Item Env:GIT_COMMITTER_DATE }
+
+        New-Item -ItemType Directory $remote | Out-Null
+        foreach ($name in $betaPackages) { if ($name -like '*.zip') { Write-Zip "$remote\$name" "content of $name" } else { Write-Text "$remote\$name" "content of $name" } }
+        Write-Text "$remote\SHA256SUMS.txt" (($betaPackages | ForEach-Object { "$(Get-Sha "$remote\$_")  $_`n" }) -join '')
+
+        $today = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
+        $text = [IO.File]::ReadAllText("$source\docs\HARDWARE-CHECKLIST.md").Replace("`r`n", "`n")
+        $text = [regex]::Replace($text, '(?m)^Approved for release: .*$', 'Approved for release: 0.9.0')
+        $text = [regex]::Replace($text, '(?m)^Tested file: .*\n', '')
+        $files = ($betaPackages | ForEach-Object { "`nTested file: $(Get-Sha "$remote\$_")  $_" }) -join ''
+        $text = [regex]::Replace($text, '(?m)^Tested files were built from: .*$', "Tested files were built from: $global:betaBuilt$files")
+        $text = [regex]::Replace($text, '(?m)^Tested files were built at: .*$', "Tested files were built at: $($buildTime.ToString('s'))Z")
+        Write-Text "$other\docs\HARDWARE-CHECKLIST.md" $text
+        [void](Save-Commit $other 'Approve'); git -C $other push --quiet origin HEAD:main
+    }
+    function New-BetaCase {
+        $case = Join-Path $root ([guid]::NewGuid().ToString('N').Substring(0, 8))
+        Copy-Item $betaTemplate $case -Recurse -Force
+        $global:remote = "$case\assets"; $global:other = "$case\other"; $global:work = "$case\work"
+        $id = 0
+        $global:draft = [pscustomobject]@{
+            id = 7; draft = $true; prerelease = $true; tag_name = 'v0.9.0'; target_commitish = $global:betaBuilt
+            assets = @(Get-ChildItem $global:remote | ForEach-Object { [pscustomobject]@{ id = ++$id; name = $_.Name; size = $_.Length; digest = "sha256:$(Get-Sha $_.FullName)"; updated_at = 'then'; created_at = "$($buildTime.AddMinutes(1).ToString('s'))Z"; uploader = [pscustomobject]@{ login = 'github-actions[bot]' } } })
+        }
+        $global:releases = @($global:draft); $global:tags = @(); $global:reads = 0; $global:onRead = @{}
+    }
+    function Invoke-BetaGate {
+        Push-Location $global:work
+        try { @(& "$global:work\.github\scripts\verify-draft.ps1" -Version 0.9.0 -Folder "$(Split-Path $global:work)\download")[-1] } catch { "REFUSED: $($_.Exception.Message)" } finally { Pop-Location }
+    }
+    function Test-BetaGate($name, $expected, [scriptblock]$before = {}, [scriptblock]$whileWaiting = {}) {
+        New-BetaCase; & $before; Start-Run; & $whileWaiting
+        $answer = Invoke-BetaGate
+        $ok = $answer -match $expected
+        if (-not $ok) { $global:failed++ }
+        "$(if ($ok) { 'PASS' } else { 'FAIL' })  $name -> $answer"
+    }
+    $betaAllowed = '^The draft of 0\.9\.0 may be published'
+
+    New-BetaTemplate
+    Test-BetaGate 'Beta accepted with open hardware checks' $betaAllowed
+    Test-BetaGate 'Beta refused without approval' '^REFUSED: .*does not approve 0\.9\.0' { Push-Change { Edit-Checklist $args[0] 'release: 0\.9\.0' 'release: none' } }
+    Test-BetaGate 'Beta refused with changed files' "^REFUSED: Pathly-0\.9\.0-Portable-x64\.zip isn't the file that was tested" {} {
+        $old = Get-Sha "$remote\$($betaPackages[0])"; Update-Asset $betaPackages[0] 'other'
+        Update-Asset 'SHA256SUMS.txt' ([IO.File]::ReadAllText("$remote\SHA256SUMS.txt").Replace($old, (Get-Sha "$remote\$($betaPackages[0])")))
+    }
+    Test-BetaGate 'Beta must be a pre-release' '^REFUSED: v0\.9\.0 must be a pre-release' {} { $draft.prerelease = $false }
+    Test-Gate '1.0.0 refused with open hardware checks' "^REFUSED: These checks on real equipment aren't done" { Push-Change { Edit-Checklist $args[0] '(\| 2 \| [^|]+ \| Passed,) [^|]+' '$1 Open ' } }
 }
 finally {
     if (Test-Path $root) { Get-ChildItem $root -Recurse -Force -File | ForEach-Object { $_.IsReadOnly = $false }; Remove-Item $root -Recurse -Force }

@@ -1,4 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 124" role="img" aria-label="Pathly">
-  <polygon points="4.00,48.00 42.00,48.00 81.52,124.00 43.52,124.00" fill="#7FA6F8"/>
-  <polygon points="154.00,0.00 192.00,0.00 127.52,124.00 89.52,124.00" fill="#2563EB"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 158" role="img" aria-label="Pathly">
+  <g transform="translate(-68 -50)">
+  <defs><clipPath id="stem"><rect x="68" y="50" width="46" height="158" rx="23"/></clipPath></defs>
+  <circle cx="138" cy="106" r="56" fill="#5BB8FF"/>
+  <rect x="68" y="50" width="46" height="158" rx="23" fill="#1238D0"/>
+  <circle cx="138" cy="106" r="56" fill="#3F86FF" clip-path="url(#stem)"/>
+  </g>
 </svg>

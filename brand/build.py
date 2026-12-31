@@ -1,54 +1,57 @@
-"""Draws every Pathly logo file from one set of coordinates. Needs Python 3 and Pillow: python brand/build.py
+"""Draws every Pathly logo file from one set of shapes. Needs Python 3 and Pillow: python brand/build.py
 
-The mark is a backslash and a slash, the two characters found in every Windows path and web address.
-Side by side they form a check mark.
+The mark is a P made of a stem and a lens: Pathly looks through a list of paths and finds what is really there.
 """
 import io
 import pathlib
 import struct
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 HERE = pathlib.Path(__file__).parent
 REPO = HERE.parent
 SITE = REPO / "website" / "assets"
 
-BLUE, PALE, WHITE = "#2563EB", "#A8C4FF", "#FFFFFF"
-INK, MID, SNOW, SKY = "#0F172A", "#7FA6F8", "#E8ECF2", "#8AB0FF"
+TOP, BOTTOM = "#3F86FF", "#1238D0"                    # the tile, from top to bottom
+WHITE, SKY, DEEP = "#FFFFFF", "#86DBFF", "#1C49DC"    # stem, lens, and where they overlap
+MID = "#5BB8FF"                                       # the lens without a tile on a light background
+INK, SNOW = "#0F172A", "#E8ECF2"
 SIZES = 16, 20, 24, 32, 40, 48, 64, 128, 256
+RADIUS = 58
+
+# On a 256 x 256 square. Up to 24 pixels the overlap would eat into the stem, so small icons have a gap instead.
+STEM, STEM_RADIUS, LENS = (68, 50, 114, 208), 23, (138, 106, 56)
+SMALL_STEM, SMALL_STEM_RADIUS, SMALL_LENS, SMALL_EDGE = (58, 40, 110, 216), 22, (146, 104, 64), 122
 
 
-def mark(width=38, gap=8, base=190, left=114, right=66, slope=0.52):
-    """The two strokes on a 256 x 256 square, with level ends like the characters themselves."""
-    reach_left, reach_right = (base - left) * slope, (base - right) * slope
-    middle = 128 + (reach_left - reach_right) / 2
-    a, b = middle - gap / 2, middle + gap / 2
-    back = [(a - width - reach_left, left), (a - reach_left, left), (a, base), (a - width, base)]
-    slash = [(b + reach_right, right), (b + reach_right + width, right), (b + width, base), (b, base)]
-    return back, slash
-
-
-def points(polygon, scale=1.0, dx=0.0, dy=0.0):
-    return " ".join(f"{x * scale + dx:.2f},{y * scale + dy:.2f}" for x, y in polygon)
+def points(polygon):
+    return " ".join(f"{x:.2f},{y:.2f}" for x, y in polygon)
 
 
 def svg(width, height, body, title="Pathly"):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="{title}">\n{body}</svg>\n'
 
 
-def icon_svg(radius=56, scale=1.0):
-    back, slash = mark()
-    return (f'  <rect width="{256 * scale:g}" height="{256 * scale:g}" rx="{radius * scale:g}" fill="{BLUE}"/>\n'
-            f'  <polygon points="{points(back, scale)}" fill="{PALE}"/>\n  <polygon points="{points(slash, scale)}" fill="{WHITE}"/>\n')
+def shape_svg(stem, lens, overlap):
+    x, y, right, bottom = STEM
+    rect = f'<rect x="{x}" y="{y}" width="{right - x}" height="{bottom - y}" rx="{STEM_RADIUS}"'
+    circle = '<circle cx="{}" cy="{}" r="{}"'.format(*LENS)
+    return (f'  <defs><clipPath id="stem">{rect}/></clipPath></defs>\n  {circle} fill="{lens}"/>\n'
+            f'  {rect} fill="{stem}"/>\n  {circle} fill="{overlap}" clip-path="url(#stem)"/>\n')
 
 
-def mark_svg(first, second):
-    back, slash = mark()
-    return svg(196, 124, f'  <polygon points="{points(back, 1, -30, -66)}" fill="{first}"/>\n  <polygon points="{points(slash, 1, -30, -66)}" fill="{second}"/>\n')
+def icon_svg():
+    return (f'  <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{TOP}"/>'
+            f'<stop offset="1" stop-color="{BOTTOM}"/></linearGradient></defs>\n'
+            f'  <rect width="256" height="256" rx="{RADIUS}" fill="url(#tile)"/>\n' + shape_svg(WHITE, SKY, DEEP))
+
+
+def mark_svg(stem, lens, overlap):
+    return svg(126, 158, f'  <g transform="translate(-68 -50)">\n{shape_svg(stem, lens, overlap)}  </g>\n')
 
 
 def word(colour, dx, dy):
-    """The name, drawn for this logo rather than set in a typeface. Its y repeats the two strokes of the mark."""
+    """The name, drawn for this logo rather than set in a typeface."""
     strokes = ("M-4.5 100V7.5H22a25 25 0 0 1 0 50H-4.5",           # P
                "M99 37.5a27.5 27.5 0 1 1 0 55a27.5 27.5 0 1 1 0-55M126.5 30V100",  # a
                "M156 10V77a15.5 15.5 0 0 0 15.5 15.5H178M142 37.5H178",  # t
@@ -59,19 +62,34 @@ def word(colour, dx, dy):
             f'    <polygon points="{points(y)}" fill="{colour}"/>\n  </g>\n')
 
 
-def draw(size, radius=56.0):
-    """A bitmap of the icon. Small ones get a wider gap and thicker strokes, or they would blur into one shape."""
-    shape = mark(42, 15, 196, 112, 60) if size <= 24 else mark(40, 11, 192, 113, 64) if size <= 48 else mark()
+def draw(size, radius=RADIUS, small=None):
+    """A bitmap of the icon. Sizes up to 24 pixels use the simpler drawing."""
+    small = size <= 24 if small is None else small
     big = size * 16 if size < 128 else size * 4
-    image = Image.new("RGBA", (big, big), (37, 99, 235, 0))
-    pen = ImageDraw.Draw(image)
+    k = big / 256
+    first, last = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (TOP, BOTTOM))
+    column = Image.new("RGB", (1, big))
+    column.putdata([tuple(round(a + (b - a) * y / (big - 1)) for a, b in zip(first, last)) for y in range(big)])
+    image = column.resize((big, big))
+
+    def mask(paint):
+        layer = Image.new("L", (big, big), 0)
+        paint(ImageDraw.Draw(layer))
+        return layer
+
+    box, corner, (cx, cy, r) = (SMALL_STEM, SMALL_STEM_RADIUS, SMALL_LENS) if small else (STEM, STEM_RADIUS, LENS)
+    stem = mask(lambda pen: pen.rounded_rectangle([v * k for v in box], corner * k, fill=255))
+    lens = mask(lambda pen: pen.ellipse([(cx - r) * k, (cy - r) * k, (cx + r) * k, (cy + r) * k], fill=255))
+    if small:
+        ImageDraw.Draw(lens).rectangle((0, 0, SMALL_EDGE * k, big), fill=0)
+    image.paste(SKY, (0, 0), lens)
+    image.paste(WHITE, (0, 0), stem)
+    if not small:
+        image.paste(DEEP, (0, 0), ImageChops.multiply(stem, lens))
     if radius:
-        pen.rounded_rectangle((0, 0, big - 1, big - 1), radius * big / 256, fill=BLUE)
-    else:
-        pen.rectangle((0, 0, big, big), fill=BLUE)
-    for polygon, colour in zip(shape, (PALE, WHITE)):
-        pen.polygon([(x * big / 256, y * big / 256) for x, y in polygon], fill=colour)
-    return image.resize((size, size), Image.LANCZOS)
+        image.putalpha(mask(lambda pen: pen.rounded_rectangle((0, 0, big - 1, big - 1), radius * k, fill=255)))
+    # Pillow weighs the colours by their opacity here, so the corners get no dark or light fringe.
+    return image.convert("RGBA").resize((size, size), Image.LANCZOS)
 
 
 def ico(path, sizes):
@@ -94,12 +112,15 @@ def write(path, text):
 def main():
     SITE.mkdir(parents=True, exist_ok=True)
     write(HERE / "pathly-icon.svg", svg(256, 256, icon_svg()))
-    write(HERE / "pathly-mark-light.svg", mark_svg(MID, BLUE))
-    write(HERE / "pathly-mark-dark.svg", mark_svg(SKY, WHITE))
+    write(HERE / "pathly-mark-light.svg", mark_svg(BOTTOM, MID, TOP))
+    write(HERE / "pathly-mark-dark.svg", mark_svg(WHITE, SKY, DEEP))
     for theme, colour in ("light", INK), ("dark", SNOW):
-        write(HERE / f"pathly-logo-{theme}.svg", svg(532, 140, icon_svg(scale=0.5) + word(colour, 172, 12)))
+        write(HERE / f"pathly-logo-{theme}.svg", svg(532, 140, f'  <g transform="scale(0.5)">\n{icon_svg()}  </g>\n' + word(colour, 172, 12)))
     draw(512).save(HERE / "pathly-icon-512.png", optimize=True)
-    ico(REPO / "src" / "Pathly" / "Assets" / "Pathly.ico", SIZES)
+    assets = REPO / "src" / "Pathly" / "Assets"
+    ico(assets / "Pathly.ico", SIZES)
+    # The title bar shows 16 pixels, scaled by Windows' display setting, so it uses the simple drawing.
+    draw(64, small=True).save(assets / "Pathly-titlebar.png", optimize=True)
     # Inno Setup shows this at the top right of its pages, on white.
     page = Image.new("RGB", (138, 140), WHITE)
     icon = draw(120)

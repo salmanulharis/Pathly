@@ -54,7 +54,7 @@ list.addEventListener('keydown', e => {
 });
 show(Math.max(0, panels.findIndex(p => '#' + p.id === location.hash)));
 
-// Downloads: only a published release that isn't marked as a pre-release and has every expected file counts.
+// Downloads: a published release with every expected file. A stable release is preferred over a pre-release.
 const rows = [...document.querySelectorAll('[data-kind]')];
 const status = document.getElementById('download-status');
 function link(href, text) {
@@ -67,16 +67,21 @@ async function findRelease() {
   // The list, not /releases/latest: that one answers with an error while there is no release.
   const answer = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { headers: { Accept: 'application/vnd.github+json' } });
   if (!answer.ok) throw new Error(answer.status);
+  let best = null;
   for (const release of await answer.json()) {
-    if (release.draft || release.prerelease) continue;
+    if (release.draft) continue;
     const version = release.tag_name.replace(/^v/, '');
     const base = `https://github.com/${REPO}/releases/download/${encodeURIComponent(release.tag_name)}/`;
     const find = name => release.assets.find(a => a.name === name && a.state === 'uploaded' && a.browser_download_url === base + name);
     const files = rows.map(row => find(`Pathly-${version}-${row.dataset.kind}`));
     const sums = find('SHA256SUMS.txt');
-    if (sums && files.every(Boolean)) return { version, files, sums, notes: `https://github.com/${REPO}/releases/tag/${encodeURIComponent(release.tag_name)}` };
+    if (sums && files.every(Boolean)) {
+      const hit = { version, files, sums, prerelease: release.prerelease, notes: `https://github.com/${REPO}/releases/tag/${encodeURIComponent(release.tag_name)}` };
+      if (!release.prerelease) return hit;
+      if (!best) best = hit;
+    }
   }
-  return null;
+  return best;
 }
 findRelease().then(release => {
   if (!release) return;
@@ -87,11 +92,14 @@ findRelease().then(release => {
     button.setAttribute('aria-label', `Download ${row.querySelector('th').textContent}, ${size(release.files[i])}`);
     row.querySelector('.get').replaceChildren(button);
   });
-  status.replaceChildren(`The current version is ${release.version}. `, link(release.notes, 'Release notes'), ' and ', link(release.sums.browser_download_url, 'checksums'), '.');
+  const label = release.prerelease ? `${release.version} Beta` : release.version;
+  status.replaceChildren(`The current version is ${label}. `, link(release.notes, 'Release notes'), ' and ', link(release.sums.browser_download_url, 'checksums'), '.');
   const main = document.getElementById('hero-main');
   main.href = '#download';
-  main.textContent = 'Download for Windows';
-  document.getElementById('hero-note').textContent = `Version ${release.version}, free, for 64-bit Windows.`;
+  main.textContent = release.prerelease ? `Download ${label}` : 'Download for Windows';
+  document.getElementById('hero-note').textContent = release.prerelease
+    ? 'Beta. Not fully tested on USB, external and network drives. Use Copy there, not Move, and keep backups.'
+    : `Version ${release.version}, free, for 64-bit Windows.`;
 }).catch(() => {
   // Don't claim that there is no download when that isn't known.
   status.replaceChildren('Couldn’t ask GitHub for the current version. ', link(`https://github.com/${REPO}/releases`, 'See the releases on GitHub'), '.');
