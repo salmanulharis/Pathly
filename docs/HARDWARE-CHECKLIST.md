@@ -2,16 +2,16 @@
 
 A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. It also refuses while a result in the table isn't written as passed. The table is copied into the text of the release.
 
-Approved for release: none
+Approved for release: 0.9.0
 
 These are the files to test. Only they can be published. They come from the workflow run that made the draft. The time is when that run finished building them.
 
 ```
-Tested files were built from: 2c97e43dca9d2f042330842d25a99c75f98e21e0
-Tested files were built at: 2026-12-30T09:55:07Z
-Tested file: c10ca20633deb60a27b2b1179abd7a16e41e2a6d4a83919f0ba6a2037566c248  Pathly-1.0.0-Portable-x64.zip
-Tested file: d7d16abe1dc92ca90e0064644a05e8a42c3280d955e8016c89aa20e1af4f833f  Pathly-1.0.0-Lightweight-x64.zip
-Tested file: b223df29da8b39b0dc407ca50a4e125d90585a5be0eba1503e0cef8542da9bab  Pathly-1.0.0-Setup-x64.exe
+Tested files were built from: 36aaa95d1d75846c97b45bbbf3b560b396fde5a3
+Tested files were built at: 2026-12-31T12:38:14Z
+Tested file: 4d28a7530c42a568a1e04ca3a0b39cd94bd81ee773631a6f83826df43ab6efe1  Pathly-0.9.0-Portable-x64.zip
+Tested file: 425e625e650cc02e50b726c77aef433ddbf5e8973934cd218a19a25026e604d2  Pathly-0.9.0-Lightweight-x64.zip
+Tested file: 92dc54efca1df4f9af36984e0756385d5e629392009e20b4c2c4d6cf33a0f54e  Pathly-0.9.0-Setup-x64.exe
 ```
 
 If a single item is ever deleted without appearing in the Recycle Bin, stop the release.
