@@ -7,11 +7,11 @@ Approved for release: 0.9.0
 These are the files to test. Only they can be published. They come from the workflow run that made the draft. The time is when that run finished building them.
 
 ```
-Tested files were built from: 36aaa95d1d75846c97b45bbbf3b560b396fde5a3
-Tested files were built at: 2026-12-31T12:38:14Z
-Tested file: 4d28a7530c42a568a1e04ca3a0b39cd94bd81ee773631a6f83826df43ab6efe1  Pathly-0.9.0-Portable-x64.zip
-Tested file: 425e625e650cc02e50b726c77aef433ddbf5e8973934cd218a19a25026e604d2  Pathly-0.9.0-Lightweight-x64.zip
-Tested file: 92dc54efca1df4f9af36984e0756385d5e629392009e20b4c2c4d6cf33a0f54e  Pathly-0.9.0-Setup-x64.exe
+Tested files were built from: 31f30c0b9f876595a441843c3a74f3530ff2b60e
+Tested files were built at: 2026-12-31T19:50:20Z
+Tested file: 70116e575ca32c7ed238a20e31c2f1539794007c291ac8212c41686be57a15f1  Pathly-0.9.0-Portable-x64.zip
+Tested file: 6346bce82c4601524797447ecef4d0b7eb1f4d94779c7eb07c0dd5f13f34cbe2  Pathly-0.9.0-Lightweight-x64.zip
+Tested file: af5bcf5b2f41b090f7205558ea2cdb4b44c895acea4dd911042e1bdbd1e2026e  Pathly-0.9.0-Setup-x64.exe
 ```
 
 If a single item is ever deleted without appearing in the Recycle Bin, stop the release.
