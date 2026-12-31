@@ -19,10 +19,11 @@ public sealed class ActionButton : Button
 public sealed class ResultsList : ListView
 {
     /// <summary>Selects many items as one change; adding to SelectedItems one by one is quadratic.</summary>
-    public void Select(IEnumerable<object> items)
+    public void Select(IReadOnlyList<object> items)
     {
-        UnselectAll(); // quick, whereas WPF takes rows out of a large selection one by one, searching for each
-        SetSelectedItems(items);
+        UnselectAll();
+        if (items.Count == Items.Count && Items.Count > 0) SelectAll();
+        else SetSelectedItems(items);
     }
 
     // WPF selects just the focused row whenever focus moves within the list and the keyboard was used last, even if a

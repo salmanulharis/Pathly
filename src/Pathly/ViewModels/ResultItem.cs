@@ -118,6 +118,14 @@ public sealed class ResultItem(PathEntry entry) : Observable
         return CheckId;
     }
 
+    /// <summary>Sets up a check without firing PropertyChanged, for batch operations that refresh the view once after.</summary>
+    public int BeginCheckSilent()
+    {
+        CheckId++;
+        Result = Result with { Status = Availability.Checking, Detail = null };
+        return CheckId;
+    }
+
     public void Apply(CheckResult result)
     {
         // Keep the previous details while rechecking so rows don't flicker.

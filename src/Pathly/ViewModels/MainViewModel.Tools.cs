@@ -104,7 +104,7 @@ public sealed partial class MainViewModel
         list.AddRange(Items.Where(added.Contains));
         var extra = string.IsNullOrWhiteSpace(InputText) ? "" : InputParser.Rewrite(InputText, e => seen.Contains(e.Key) ? null : e.Original, BaseFolder);
 
-        ResetFilters();
+        ResetFilters(refreshView: false);
         // Quietly: the text box would lay out every line only to be collapsed a moment later.
         SetInputQuietly(extra.Length == 0 ? input : input.TrimEnd() + Environment.NewLine + extra);
         _appliedInput = InputText;
