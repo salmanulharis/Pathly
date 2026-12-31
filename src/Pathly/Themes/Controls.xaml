@@ -90,7 +90,7 @@
                     <Border x:Name="Body" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="Transparent">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Glyph}" Text="{TemplateBinding Glyph}"/>
-                            <TextBlock x:Name="Text" Margin="7,0,0,0" VerticalAlignment="Center" Text="{TemplateBinding Label}"/>
+                            <TextBlock x:Name="Text" Margin="8,0,0,0" VerticalAlignment="Center" Text="{TemplateBinding Label}"/>
                         </StackPanel>
                     </Border>
                     <ControlTemplate.Triggers>

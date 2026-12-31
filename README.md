@@ -14,8 +14,10 @@ Paste a list of file paths, folder paths or links, see at once what exists, sele
   <img src="website/assets/screens/light-selection.webp" alt="Pathly with nine checked paths. Four files are selected, and the actions Copy, Cut, Copy to, Move to and Delete are at the bottom.">
 </picture>
 
-> [!IMPORTANT]
-> **There is no public download yet.** Deleting and moving files still have to be checked on real USB, external and network drives ([what is open](docs/HARDWARE-CHECKLIST.md)). Until then you can [build Pathly yourself](#build). If you do, try it with copies of unimportant files first.
+> [!WARNING]
+> **Beta.** Not fully tested on USB, external and network drives. Use Copy there, not Move, and keep backups. Not tested on Windows 10. The app is unsigned, so SmartScreen may warn. See [what is open](docs/HARDWARE-CHECKLIST.md).
+>
+> **[Download 0.9.0 Beta](https://github.com/salmanulharis/Pathly/releases/tag/v0.9.0)**
 
 ## How it works
 **Paste → Check → Select → Act**
@@ -39,7 +41,7 @@ Buttons that act on real files are *Copy*, *Cut*, *Copy to…*, *Move to…*, *P
 </table>
 
 ## Installation
-These files will be on the [Releases](https://github.com/salmanulharis/Pathly/releases) page once the first version is approved.
+These files are on the [Releases](https://github.com/salmanulharis/Pathly/releases) page.
 
 | | Portable | Installer | Lightweight |
 |---|---|---|---|

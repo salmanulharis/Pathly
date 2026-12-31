@@ -83,16 +83,16 @@
                 <c:MiddleEllipsisText VerticalAlignment="Center" TailShare="0.6" Text="{Binding BaseFolder}" ToolTip="{Binding BaseFolder}"/>
             </DockPanel>
         </DataTemplate>
-        <s:Double x:Key="RowHeight" xmlns:s="clr-namespace:System;assembly=mscorlib">38</s:Double>
+        <s:Double x:Key="RowHeight" xmlns:s="clr-namespace:System;assembly=mscorlib">36</s:Double>
         <DataTemplate x:Key="NameOnly">
             <DockPanel>
-                <Image Width="16" Height="16" Margin="0,0,9,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Width="16" Height="16" Margin="0,0,8,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <c:MiddleEllipsisText VerticalAlignment="Center" FontSize="14" Text="{Binding Name}" ToolTip="{Binding FullTip}"/>
             </DockPanel>
         </DataTemplate>
         <DataTemplate x:Key="NameAndLocation">
             <DockPanel ToolTip="{Binding FullTip}" Background="Transparent">
-                <Image Width="16" Height="16" Margin="0,0,9,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Width="16" Height="16" Margin="0,0,8,0" Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <c:MiddleEllipsisText DockPanel.Dock="Top" FontSize="14" Text="{Binding Name}"/>
                 <c:MiddleEllipsisText FontSize="12" TailShare="0.6" Foreground="{DynamicResource Secondary}" Text="{Binding Location}"/>
             </DockPanel>
@@ -114,7 +114,7 @@
 
             <!-- Title bar -->
             <DockPanel LastChildFill="False">
-                <Image Width="16" Height="16" Margin="16,0,8,0" Source="Assets/Pathly.ico" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Width="16" Height="16" Margin="16,0,8,0" Source="Assets/Pathly-titlebar.png" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Pathly"/>
                 <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="&#xE8BB;" AutomationProperties.Name="Close" Click="OnClose">
                     <Button.Style>
@@ -127,13 +127,13 @@
                 <Button x:Name="MinimizeButton" DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Content="&#xE921;" AutomationProperties.Name="Minimize" Click="OnMinimize"/>
                 <ToggleButton x:Name="SettingsButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,6,0" Content="&#xE713;" ToolTip="Settings"
                               AutomationProperties.Name="Settings" WindowChrome.IsHitTestVisibleInChrome="True"/>
-                <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" HorizontalOffset="-398" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
+                <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Bottom" HorizontalOffset="-394" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True"
                        IsOpen="{Binding IsChecked, ElementName=SettingsButton}">
-                    <Border Width="452" Margin="8" CornerRadius="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    <Border Width="448" Margin="8" CornerRadius="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                             TextElement.Foreground="{DynamicResource Text}" TextElement.FontFamily="{StaticResource UiFont}">
                         <Border.Effect><DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.2"/></Border.Effect>
                         <ScrollViewer MaxHeight="600" VerticalScrollBarVisibility="Auto" Focusable="False">
-                        <StackPanel x:Name="SettingsContent" Margin="18,16,18,12" KeyboardNavigation.TabNavigation="Cycle">
+                        <StackPanel x:Name="SettingsContent" Margin="20,16,20,12" KeyboardNavigation.TabNavigation="Cycle">
                             <StackPanel.Resources>
                                 <Style x:Key="Group" TargetType="TextBlock"><Setter Property="Margin" Value="0,16,0,8"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
                             </StackPanel.Resources>
@@ -206,8 +206,8 @@
                     </Style>
                 </StackPanel.Style>
                 <StackPanel Margin="2,0,0,16" Visibility="{Binding IsEmpty, Converter={StaticResource ShowWhen}}">
-                    <TextBlock x:Name="EmptyHeading" FontSize="22" FontWeight="SemiBold" Text="Check files and folders"/>
-                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Text="Paste a list of paths or links to see what exists, then open, copy, move or download it."/>
+                    <TextBlock x:Name="EmptyHeading" FontSize="20" FontWeight="SemiBold" Text="Check files and folders"/>
+                    <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Text="Paste a list of paths or links to see what exists, then open, copy, move or download it."/>
                 </StackPanel>
                 <Border x:Name="InputFrame" Style="{StaticResource Field}">
                     <DockPanel>
@@ -229,7 +229,7 @@
                             <TextBlock x:Name="InputHint" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="{Binding InputHint}" AutomationProperties.LiveSetting="Polite"/>
                         </DockPanel>
                         <Grid>
-                            <TextBox x:Name="InputBox" Padding="10,10,2,4" Height="132" FontSize="14" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                            <TextBox x:Name="InputBox" Padding="10,10,2,4" Height="128" FontSize="14" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                      MaxLength="0" UndoLimit="50" AutomationProperties.Name="Paths and links" Text="{Binding EditorText, UpdateSourceTrigger=PropertyChanged}"/>
                             <TextBlock Margin="13,10,12,0" FontSize="14" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" Text="File paths, folder paths or links, one per line"
                                        Visibility="{Binding Text, ElementName=InputBox, Converter={StaticResource ShowWhen}, ConverterParameter=not}"/>
@@ -242,7 +242,7 @@
             </StackPanel>
 
             <!-- Collapsed input -->
-            <Border x:Name="InputBar" Grid.Row="1" Height="42" Margin="16,4,16,0" Style="{StaticResource Field}" Visibility="{Binding IsInputCollapsed, Converter={StaticResource ShowWhen}}">
+            <Border x:Name="InputBar" Grid.Row="1" Height="40" Margin="16,4,16,0" Style="{StaticResource Field}" Visibility="{Binding IsInputCollapsed, Converter={StaticResource ShowWhen}}">
                 <DockPanel Margin="13,0,5,0">
                     <Button x:Name="BarPasteButton" DockPanel.Dock="Right" Height="30" Margin="6,0,0,0" Style="{StaticResource Outlined}" Content="Paste paths" ToolTip="Add paths from the clipboard to the list (Ctrl+V). No files are moved or copied." Command="{Binding Paste}"/>
                     <Button x:Name="ExpandButton" DockPanel.Dock="Right" Height="30" Content="Edit list" ToolTip="Show and edit everything you entered (Ctrl+L)" Command="{Binding ExpandInput}"/>
@@ -327,7 +327,7 @@
                                                     </Style>
                                                 </StackPanel.Style>
                                                 <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="{Binding StatusGlyph}"/>
-                                                <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" FontSize="13" Text="{Binding StatusLabel}">
+                                                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13" Text="{Binding StatusLabel}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Tone}" Value="Success"><Setter Property="Foreground" Value="{DynamicResource Secondary}"/></DataTrigger></Style.Triggers></Style>
                                                     </TextBlock.Style>
@@ -338,7 +338,7 @@
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="SizeColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Size}" Content="Size" HorizontalContentAlignment="Right"/></GridViewColumn.Header>
-                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Margin="0,0,6,0" TextAlignment="Right" FontSize="13" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+                                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock TextAlignment="Right" FontSize="13" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Secondary}" Text="{Binding SizeText}"/></DataTemplate></GridViewColumn.CellTemplate>
                                 </GridViewColumn>
                                 <GridViewColumn x:Name="ModifiedColumn">
                                     <GridViewColumn.Header><GridViewColumnHeader Tag="{x:Static vm:SortColumn.Modified}" Content="Modified"/></GridViewColumn.Header>
@@ -401,7 +401,7 @@
             </Grid>
 
             <!-- Action bar. Counts appear on a button when it covers only part of the selection. -->
-            <Grid Grid.Row="5" Height="48" Margin="12,0" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
+            <Grid Grid.Row="5" Height="44" Margin="12,0" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
                 <DockPanel LastChildFill="False" Visibility="{Binding HasSelection, Converter={StaticResource ShowWhen}}">
                     <TextBlock x:Name="SelectionText" Margin="8,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding SelectionText}"/>
                     <c:ActionButton x:Name="DeleteButton" DockPanel.Dock="Right" Glyph="&#xE74D;" Label="{Binding DeleteLabel}" ShowLabel="{Binding ShowLabels}" Foreground="{DynamicResource Error}" ToolTip="Move the files to the Recycle Bin (Del)" Command="{Binding Delete}" Visibility="{Binding HasLocal, Converter={StaticResource ShowWhen}}"/>

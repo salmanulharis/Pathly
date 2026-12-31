@@ -27,15 +27,18 @@ The table shows the state for 1.0.0, whose file operations are the same as in 0.
 | 1 | USB stick (removable) | Simulated, open | Deletion is refused for every drive type except "fixed" (automated). Remaining: steps A. |
 | 2 | External USB disk that Windows reports as fixed | Simulated, open | Refused unless Windows has recorded a Recycle Bin size for it. Success needs proof that the item is in the bin. Remaining: steps B. **The most important open check.** |
 | 3 | Network share | Passed over loopback, open | Real SMB through `\\localhost\C$`: check, copy, move, conflicts, refusal to delete. Remaining: another computer, a share that needs a password, a NAS that isn't Windows. |
-| 4 | Transfer between volumes | Passed over loopback, open | Windows treats the share as another volume and really copies, then deletes. Files, folders, a locked file, links and unreadable folders were covered. Remaining: two real drives, and a FAT32 or exFAT target. |
-| 5 | Interrupted transfer | Cancelling passed; unplugging Not tested, open | A cancelled move between volumes lost none of 200 files. Remaining: steps C. |
-| 6 | OneDrive online-only files | Simulated, open | Recognised by attributes, never opened while checking. Remaining: steps D. |
-| 7 | Dragging out with a real mouse | Simulated, open | The drag data and the copy-only rule are tested. Remaining: drag to the desktop, Explorer, an e-mail. |
-| 8 | Two displays with different scaling | Simulated, open | 125, 150 and 175 % through Windows' own message. Remaining: move the window between two real displays. |
-| 9 | Windows 10 | Not tested, open | Never tested, and the README says so. Remaining: start, paste, copy, delete, installer. |
-| 10 | Narrator | Names, roles and states tested; open | Remaining: listen to the main workflow and one dialog. |
-| 11 | Lightweight version without .NET 10 | Simulated, open | Started with the runtime hidden. Remaining: a PC that never had .NET. |
-| 12 | Installer on a clean PC | Passed on a development PC, open | Install, upgrade while running, removal. Remaining: SmartScreen, a PC with an antivirus of another maker. |
+| 4 | Transfer between volumes | Passed over loopback, open | Windows treats the share as another volume and really copies, then deletes. Files, folders, a locked file, links and unreadable folders were covered. Remaining: two real drives, and a FAT32 or exFAT target. Names must never be silently truncated: if the target file system cannot store the full name, the operation must fail with a clear error. |
+| 5 | Interrupted transfer — cancel | Cancelling passed, open | A cancelled move between volumes lost none of 200 files. Remaining: steps C. |
+| 6 | Interrupted transfer — unplug USB during MOVE | Not tested, open | Move a folder to a USB drive and unplug the cable mid-transfer. Every file must still exist at the source or be complete on the target. Pathly must report a failure and stay usable. Remaining: steps D. |
+| 7 | Disconnected network during COPY/MOVE | Not tested, open | Start a copy or move to a network share and disconnect the network adapter mid-transfer. No file must be lost: every file must remain at the source or be complete on the target. Pathly must report a failure and stay usable. Remaining: steps E. |
+| 8 | Copy to nearly full drive | Not tested, open | Copy a set of files to a drive with less free space than needed. The operation must fail cleanly with a clear error. Files already copied must remain intact; no source file may be lost. Remaining: steps F. |
+| 9 | OneDrive online-only files | Simulated, open | Recognised by attributes, never opened while checking. Remaining: steps G. |
+| 10 | Dragging out with a real mouse | Simulated, open | The drag data and the copy-only rule are tested. Remaining: drag to the desktop, Explorer, an e-mail. |
+| 11 | Two displays with different scaling | Simulated, open | 125, 150, 175 and 200 % through Windows' own message (automated). Remaining: move the window between two real displays. |
+| 12 | Windows 10 | Not tested, open | Never tested, and the README says so. `Not claimed` if it stays untested and nothing says that it is supported. Remaining: start, paste, copy, delete, installer. |
+| 13 | Narrator | Names, roles and states tested; open | Remaining: listen to the main workflow and one dialog. |
+| 14 | Lightweight version without .NET 10 | Simulated, open | Started with the runtime hidden. Remaining: a PC that never had .NET. |
+| 15 | Installer on a clean PC | Passed on a development PC, open | Install, upgrade while running, removal. Remaining: SmartScreen, a PC with an antivirus of another maker. |
 
 Use only copies of unimportant files.
 
@@ -43,6 +46,12 @@ Use only copies of unimportant files.
 
 **B. External disk.** Delete one small file. Either it is refused and still there, or it appears in the Recycle Bin and can be restored. Then lower that drive's Recycle Bin size in Windows below the size of a second test file, and delete that file: it must be refused. Repeat with a folder.
 
-**C. Interruption.** Move a folder of about 1 GB to the stick and pull the stick half-way. Every file must still exist at the source or be complete on the stick. Pathly must report a failure and stay usable.
+**C. Cancel during transfer.** Copy a folder of about 1 GB to the USB stick (or another volume). Click Cancel while the progress dialog is showing. Every file must still exist at the source. Files already copied to the target are acceptable, but no file may be incomplete. Repeat with a move: every file must be at the source or complete at the destination.
 
-**D. OneDrive.** Use "Free up space" on a test file. Checking it in Pathly must not download it. Then copy, move and delete it.
+**D. Unplug USB during MOVE.** Move a folder of about 1 GB to a USB drive. When approximately half of the files have transferred, unplug the USB cable. Every file must still exist at the source or be complete on the USB drive. Reconnect the drive and verify. Pathly must report a failure and stay usable.
+
+**E. Disconnected network during COPY/MOVE.** Start a copy of a large folder to a network share. Disable the network adapter in Windows (Settings > Network > Advanced > Disable) while the transfer is in progress. No source file may be lost. Pathly must report a failure and stay usable. Repeat with a move operation. Re-enable the adapter.
+
+**F. Copy to nearly full drive.** Shrink a partition or use a small USB drive so that less than 50 MB is free. Copy a set of files totalling 100 MB or more to it. The operation must fail with a clear error once the drive is full. Files already copied must remain intact. No source file may be lost or truncated.
+
+**G. OneDrive.** Use "Free up space" on a test file. Checking it in Pathly must not download it. Then copy, move and delete it.

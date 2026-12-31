@@ -337,7 +337,7 @@ internal static class Shots
         if (!dark)
         {
             // Windows' own "the scale changed" message, so this is the app's real behaviour on a display with that scale.
-            foreach (var dpi in new[] { 120, 144, 168 })
+            foreach (var dpi in new[] { 120, 144, 168, 192 })
             {
                 _ = h.Model.AddLines(lines);
                 await h.Checked();

@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
-    <Version>1.0.0</Version>
+    <Version>0.9.0</Version>
     <Product>Pathly</Product>
     <Company>Pathly</Company>
     <Copyright>Copyright (c) 2026 Salmanul Haris. MIT License.</Copyright>

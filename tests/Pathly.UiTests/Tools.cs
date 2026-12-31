@@ -677,16 +677,232 @@ internal static partial class Flow
         await Harness.Idle();
     }
 
+    // ---------- Sort and check fast paths ----------
+
+    private static async Task Sorting_while_checks_are_still_running_shows_the_final_order(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 200).Select(i => t.File($"file{i:000}.txt")).ToArray();
+        _ = h.Model.AddLines(files);
+        await Task.Delay(30);
+        Assert.True(h.Model.IsChecking);
+        h.Model.SortBy(SortColumn.Name);
+        await h.Checked();
+        await Harness.Idle();
+        var names = h.Model.View.Cast<ResultItem>().Select(i => i.Name).ToList();
+        var sorted = names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.Equal(sorted, names);
+    }
+
+    private static async Task Two_quick_sort_clicks_last_one_wins(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 100).Select(i => t.File($"item{i:000}.txt")).ToArray();
+        await Load(h, files);
+        h.Model.SortBy(SortColumn.Name);
+        h.Model.SortBy(SortColumn.Name);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        Assert.True(h.Model.SortDescending);
+        var names = h.Model.View.Cast<ResultItem>().Select(i => i.Name).ToList();
+        var sorted = names.OrderByDescending(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.Equal(sorted, names);
+    }
+
+    private static async Task Clear_while_sort_is_running_does_not_crash(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 500).Select(i => t.File($"z{i:000}.txt")).ToArray();
+        await Load(h, files);
+        h.Model.SortBy(SortColumn.Name);
+        h.Model.Clear.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(0, h.Model.Items.Count);
+        Assert.Equal(0, h.Model.View.Count);
+    }
+
+    private static async Task Undo_while_sort_is_active_restores_entries(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 50).Select(i => t.File($"u{i:00}.txt")).ToArray();
+        await Load(h, files);
+        h.Model.SortBy(SortColumn.Name);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        h.Select(h.Item("u00.txt"));
+        await Harness.Idle();
+        h.Model.RemoveSelected.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(49, h.Model.Items.Count);
+        h.Model.UndoList.Execute(null);
+        await h.Checked();
+        Assert.Equal(50, h.Model.Items.Count);
+    }
+
+    private static async Task BeginCheckSilent_leaves_no_stale_status(Harness h, TempFolder t)
+    {
+        var existing = Enumerable.Range(0, 50).Select(i => t.File($"s{i:00}.txt")).ToArray();
+        var missing = Enumerable.Range(0, 50).Select(i => t.At($"gone{i:00}.txt")).ToArray();
+        await Load(h, [.. existing, .. missing]);
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("s")), i => Assert.Equal(Availability.Found, i.Status));
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("gone")), i => Assert.Equal(Availability.Missing, i.Status));
+        h.Model.RecheckAll.Execute(null);
+        await h.Checked();
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("s")), i => Assert.Equal(Availability.Found, i.Status));
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("gone")), i => Assert.Equal(Availability.Missing, i.Status));
+    }
+
+    private static async Task Selection_survives_sort_refresh(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 20).Select(i => t.File($"sel{i:00}.txt")).ToArray();
+        await Load(h, files);
+        var list = h.Get<ResultsList>("Results");
+        h.Select(h.Item("sel05.txt"), h.Item("sel10.txt"));
+        await Harness.Idle();
+        Assert.Equal(2, h.Model.Selection.Count);
+        h.Model.SortBy(SortColumn.Name);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        Assert.Equal(2, list.SelectedItems.Count);
+        Assert.Contains(h.Item("sel05.txt"), list.SelectedItems.Cast<ResultItem>());
+        Assert.Contains(h.Item("sel10.txt"), list.SelectedItems.Cast<ResultItem>());
+    }
+
+    private static async Task Sort_by_size_status_and_modified_while_checks_are_updating(Harness h, TempFolder t)
+    {
+        var existing = Enumerable.Range(0, 7000).Select(i => t.File($"e{i:00000}.txt", new string('x', i % 500))).ToArray();
+        var missing = Enumerable.Range(0, 3000).Select(i => t.At($"m{i:00000}.txt")).ToArray();
+        _ = h.Model.AddLines([.. existing, .. missing]);
+        await Task.Delay(20);
+        Assert.True(h.Model.IsChecking);
+
+        foreach (var column in new[] { SortColumn.Size, SortColumn.Status, SortColumn.Modified })
+        {
+            h.Model.SortBy(column);
+            await Task.Delay(10);
+            h.Model.SortBy(column); // descending
+        }
+
+        await h.Checked();
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+
+        // The final sort is Modified descending. Verify no crash and correct item count.
+        Assert.Equal(SortColumn.Modified, h.Model.Sort);
+        Assert.True(h.Model.SortDescending);
+        Assert.Equal(10000, h.Model.Items.Count);
+        Assert.True(h.Model.HasVisibleResults);
+
+        // Verify the view is actually sorted: modified values must be in descending order (nulls at end).
+        var items = h.Model.View.Cast<ResultItem>().ToList();
+        for (var i = 1; i < items.Count; i++)
+        {
+            var prev = items[i - 1].Result.Modified;
+            var curr = items[i].Result.Modified;
+            if (prev is not null && curr is not null)
+                Assert.True(prev >= curr, $"Row {i}: {prev} should be >= {curr}");
+        }
+    }
+
+    private static async Task Filter_sort_recheck_updates_state_after_items_change_group(Harness h, TempFolder t)
+    {
+        // Start with 50 existing files and 50 that will initially be missing.
+        var existing = Enumerable.Range(0, 50).Select(i => t.File($"a{i:00}.txt")).ToArray();
+        var willAppear = Enumerable.Range(0, 50).Select(i => t.At($"b{i:00}.txt")).ToArray();
+        await Load(h, [.. existing, .. willAppear]);
+
+        // Sort by status (Found before Missing), filter to Missing.
+        h.Model.SortBy(SortColumn.Status);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        var missingFilter = h.Model.Filters.First(f => f.Filter == ResultFilter.Missing);
+        missingFilter.Select.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(50, h.Model.View.Count);
+
+        // Create the missing files so they change group on recheck.
+        foreach (var path in willAppear) File.WriteAllText(path, "now exists");
+        h.Model.RecheckAll.Execute(null);
+        await h.Checked();
+        await Harness.Idle();
+        await Task.Delay(200);
+        await Harness.Idle();
+
+        // With the Missing filter still active, all 50 items moved to Found — view should be empty.
+        Assert.Equal(0, h.Model.View.Count);
+        Assert.False(h.Model.HasVisibleResults, "HasVisibleResults should be false when filter hides all items");
+        Assert.Equal(0, h.Model.Filters.First(f => f.Filter == ResultFilter.Missing).Count);
+        Assert.Equal(100, h.Model.Filters.First(f => f.Filter == ResultFilter.Files).Count);
+
+        // Switch to Files filter — should show all 100 items in correct sort order.
+        var filesFilter = h.Model.Filters.First(f => f.Filter == ResultFilter.Files);
+        filesFilter.Select.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(100, h.Model.View.Count);
+        Assert.True(h.Model.HasVisibleResults);
+
+        // Commands should reflect the visible state.
+        Assert.True(h.Model.Clear.CanExecute(null));
+    }
+
+    private static async Task Headers_align_with_cell_content(Harness h, TempFolder t)
+    {
+        await Load(h, Enumerable.Range(0, 10).Select(i => t.File($"file{i:00}.txt")).ToArray());
+        var list = h.Get<ResultsList>("Results");
+        var view = (GridView)list.View;
+        var item = (ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+        var presenter = Harness.Descendants<GridViewRowPresenter>(item).First();
+        var headers = Harness.Descendants<GridViewColumnHeader>(list)
+            .Where(gh => gh.Role != GridViewColumnHeaderRole.Padding && gh.IsVisible).ToList();
+        var problems = new List<string>();
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var label = pass == 0 ? "default" : "resized";
+            for (var ci = 0; ci < view.Columns.Count; ci++)
+            {
+                var col = view.Columns[ci];
+                var header = headers.FirstOrDefault(gh => gh.Column == col);
+                if (header is null) continue;
+
+                FrameworkElement? hc = Harness.Descendants<CheckBox>(header).FirstOrDefault()
+                    ?? (FrameworkElement?)Harness.Descendants<ContentPresenter>(header).FirstOrDefault();
+                var cell = System.Windows.Media.VisualTreeHelper.GetChild(presenter, ci) as FrameworkElement;
+                FrameworkElement? cc = cell is null ? null
+                    : (Harness.Descendants<CheckBox>(cell).FirstOrDefault()
+                        ?? Harness.Descendants<Image>(cell).FirstOrDefault()
+                        ?? (FrameworkElement?)Harness.Descendants<TextBlock>(cell).FirstOrDefault());
+                if (hc is null || cc is null) continue;
+
+                var hb = hc.TransformToAncestor(list).TransformBounds(new Rect(hc.RenderSize));
+                var cb = cc.TransformToAncestor(list).TransformBounds(new Rect(cc.RenderSize));
+
+                if (header.HorizontalContentAlignment == System.Windows.HorizontalAlignment.Right)
+                {
+                    if (Math.Abs(hb.Right - cb.Right) > 1) problems.Add($"{label}: {header.Content} right off by {hb.Right - cb.Right:F1}");
+                }
+                else
+                {
+                    if (Math.Abs(hb.Left - cb.Left) > 1) problems.Add($"{label}: {header.Content ?? "Check"} left off by {hb.Left - cb.Left:F1}");
+                }
+            }
+
+            if (pass == 0) { view.Columns[1].Width -= 100; await Harness.Idle(); }
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
     private static async Task Narrow_windows_show_the_location_under_the_name(Harness h, TempFolder t)
     {
         await Load(h, t.File("a.txt"));
         var list = h.Get<ResultsList>("Results");
         bool Shows() => Harness.Descendants<MiddleEllipsisText>(list).Any(e => e.IsVisible && e.Text == t.Root);
         var row = (ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0);
-        Assert.True(Shows() && row.ActualHeight == 38);
+        Assert.True(Shows() && row.ActualHeight == 36);
         h.Window.Width = 600;
         await Harness.Idle();
-        Assert.True(Shows() && ((ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0)).ActualHeight == 48);
+        Assert.True(Shows() && ((ListViewItem)list.ItemContainerGenerator.ContainerFromIndex(0)).ActualHeight == 44);
         h.Model.ShowLocation = false;
         await Harness.Idle();
         Assert.False(Shows());

@@ -228,7 +228,8 @@ public sealed partial class MainViewModel : Observable
         var canUndo = removed > 0 && !_baseChanged && RememberList("Edit list", _appliedInput);
         if (changed)
         {
-            ResetFilters();
+            _sortVersion++;
+            ResetFilters(refreshView: false);
             Items.ReplaceAll(next);
         }
         _duplicates = parsed.DuplicateCount;
@@ -244,14 +245,14 @@ public sealed partial class MainViewModel : Observable
         StartCheck(recheck ? next : next.Where(i => i.Status == Availability.NotChecked));
     }
 
-    private void ResetFilters()
+    private void ResetFilters(bool refreshView = true)
     {
         _searchDelay.Stop();
         if (Set(ref _searchText, "", nameof(SearchText)) | _filter != ResultFilter.All)
         {
             _filter = ResultFilter.All;
             foreach (var option in Filters) option.IsActive = option.Filter == ResultFilter.All;
-            RefreshView();
+            if (refreshView) RefreshView();
         }
     }
 
@@ -261,7 +262,8 @@ public sealed partial class MainViewModel : Observable
         var canUndo = RememberList("Clear", InputText);
         CancelSubmission();
         StopChecking();
-        ResetFilters();
+        _sortVersion++;
+        ResetFilters(refreshView: false);
         Items.ReplaceAll([]);
         InputText = "";
         _appliedInput = "";
@@ -293,6 +295,7 @@ public sealed partial class MainViewModel : Observable
         var canUndo = RememberList("Remove from list", InputText);
         var keys = gone.Select(i => i.Entry.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var item in gone.Where(i => i.Status == Availability.Checking)) { item.CancelCheck(); _pending--; }
+        _sortVersion++;
         Items.ReplaceAll(Items.Where(i => !gone.Contains(i)).ToList());
         RewriteInput(e => keys.Contains(e.Key) ? null : e.Original);
         RaiseInputState();
@@ -307,11 +310,13 @@ public sealed partial class MainViewModel : Observable
         var batch = items.ToList();
         if (_pending == 0) _checkTotal = 0;
         var ids = new int[batch.Count];
+        var silent = batch.Count > 1;
         for (var i = 0; i < batch.Count; i++)
         {
             if (batch[i].Status != Availability.Checking) { _pending++; _checkTotal++; }
-            ids[i] = batch[i].BeginCheck();
+            ids[i] = silent ? batch[i].BeginCheckSilent() : batch[i].BeginCheck();
         }
+        if (silent) View.Refresh();
         if (batch.Count > 0)
         {
             var entries = batch.Select(i => i.Entry).ToList();
@@ -343,7 +348,8 @@ public sealed partial class MainViewModel : Observable
         if (finished)
         {
             _drain.Stop();
-            if (_filter != ResultFilter.All || SearchText.Length > 0 || _sort != SortColumn.None) RefreshView();
+            if (_sort != SortColumn.None) _ = ApplySortAsync();
+            else if (_filter != ResultFilter.All || SearchText.Length > 0) RefreshView();
         }
         if (any || finished) UpdateSummary();
         if (any && finished) SuggestLocating();
@@ -378,18 +384,57 @@ public sealed partial class MainViewModel : Observable
     // ---------- Filtering, sorting and selection ----------
 
     private SortColumn _sort;
+    private int _sortVersion;
     public SortColumn Sort => _sort;
     public bool SortDescending { get; private set; }
 
-    public void SortBy(SortColumn column)
+    public async void SortBy(SortColumn column)
     {
         // Third click returns to the order the paths were entered in.
         if (_sort != column) (_sort, SortDescending) = (column, false);
         else if (!SortDescending) SortDescending = true;
         else (_sort, SortDescending) = (SortColumn.None, false);
-        View.CustomSort = _sort == SortColumn.None ? null : new ItemComparer(_sort, SortDescending);
         Raise(nameof(Sort));
         Raise(nameof(SortDescending));
+
+        if (_sort == SortColumn.None) { _sortVersion++; View.CustomSort = null; }
+        else await ApplySortAsync();
+    }
+
+    private async Task ApplySortAsync()
+    {
+        if (_sort == SortColumn.None || Items.Count == 0) return;
+        var version = ++_sortVersion;
+        var column = _sort;
+        var descending = SortDescending;
+
+        var count = Items.Count;
+        var items = new ResultItem[count];
+        var keys = new SortKey[count];
+        for (var i = 0; i < count; i++)
+        {
+            var item = Items[i];
+            items[i] = item;
+            keys[i] = new SortKey(item.Status, item.Result.Size, item.Result.Modified, item.Name, item.Location, item.FullText);
+        }
+
+        try
+        {
+            await Task.Run(() => Array.Sort(keys, items, new KeyComparer(column, descending)));
+        }
+        catch
+        {
+            if (version == _sortVersion) RefreshView();
+            return;
+        }
+
+        if (version != _sortVersion) return;
+        var order = new Dictionary<ResultItem, int>(count);
+        for (var i = 0; i < count; i++) order[items[i]] = i;
+        View.CustomSort = new PrecomputedComparer(order);
+        Raise(nameof(HasVisibleResults));
+        UpdateScope();
+        RefreshCommands();
     }
 
     private void SetFilter(ResultFilter filter)
@@ -454,24 +499,31 @@ public sealed partial class MainViewModel : Observable
 
     internal static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
 
-    private sealed class ItemComparer(SortColumn column, bool descending) : System.Collections.IComparer
+    private readonly record struct SortKey(Availability Status, long? Size, DateTime? Modified, string Name, string Location, string FullText);
+
+    private sealed class KeyComparer(SortColumn column, bool descending) : IComparer<SortKey>
     {
-        public int Compare(object? a, object? b)
+        public int Compare(SortKey x, SortKey y)
         {
-            var (x, y) = ((ResultItem)a!, (ResultItem)b!);
             var order = column switch
             {
                 SortColumn.Name => StrCmpLogicalW(x.Name, y.Name),
                 SortColumn.Location => StrCmpLogicalW(x.Location, y.Location),
                 SortColumn.Status => x.Status.CompareTo(y.Status),
-                SortColumn.Size => Nullable.Compare(x.Result.Size, y.Result.Size),
-                _ => Nullable.Compare(x.Result.Modified, y.Result.Modified),
+                SortColumn.Size => Nullable.Compare(x.Size, y.Size),
+                _ => Nullable.Compare(x.Modified, y.Modified),
             };
             if (order == 0) return StrCmpLogicalW(x.FullText, y.FullText);
             return descending ? -order : order;
         }
 
         [DllImport("shlwapi", CharSet = CharSet.Unicode)]
-        private static extern int StrCmpLogicalW(string a, string b); // Explorer's ordering: file2 before file10
+        private static extern int StrCmpLogicalW(string a, string b);
+    }
+
+    private sealed class PrecomputedComparer(Dictionary<ResultItem, int> order) : System.Collections.IComparer
+    {
+        public int Compare(object? a, object? b) =>
+            order.GetValueOrDefault((ResultItem)a!, int.MaxValue).CompareTo(order.GetValueOrDefault((ResultItem)b!, int.MaxValue));
     }
 }

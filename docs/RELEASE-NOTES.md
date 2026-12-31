@@ -1,8 +1,10 @@
 # Release notes
 
-## 1.0.0
+## 0.9.0 Beta
 
-The first stable version of Pathly, a small Windows app for lists of files. Paste paths, folders or links, see what really exists, and act on the ones you pick.
+> **Beta.** Not fully tested on USB, external and network drives. Use Copy there, not Move, and keep backups. Not tested on Windows 10. The app is unsigned, so SmartScreen may warn.
+
+A public beta of Pathly, a small Windows app for lists of files. Paste paths, folders or links, see what really exists, and act on the ones you pick.
 
 - **Check a whole list at once**: local files, network folders, relative paths and web links, from pasted text, dropped files, TXT or CSV.
 - **Select** everything that was found, or search, filter, sort and pick.
@@ -10,6 +12,20 @@ The first stable version of Pathly, a small Windows app for lists of files. Past
 - **Delete to the Recycle Bin only.** Pathly asks first, never deletes permanently, and refuses when recycling isn't certain.
 - **Locate missing files** by name in a folder you choose.
 - **Export** the results, or copy paths and names as text.
+
+**Speed**
+- Pasting 10,000 paths completes in about 120 ms with a UI pause under 60 ms.
+- Sorting 10,000 items takes under 60 ms and never blocks the UI thread: sort keys are captured on the UI thread and sorted in the background.
+- Pasting and sorting large lists no longer stalls the window.
+
+**UI**
+- New icon: a P made of a stem and a lens, replacing the check-mark logo.
+- Column headers align exactly with cell content at every column width and DPI scale (125–200 %).
+- Row stripes are removed for a calmer, more compact appearance.
+- Spacing and density have been tightened throughout.
+
+**Testing**
+- USB, external and network drives have not been fully tested on real hardware. The hardware checklist tracks what has been verified with automated tests and loopback, and what remains to be tested on real equipment.
 
 The functions are the same as in 0.5.0.
 

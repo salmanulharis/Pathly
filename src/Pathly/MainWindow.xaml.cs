@@ -165,7 +165,7 @@ public partial class MainWindow : Window
     {
         if (_editorWasVisible == _model.IsEditorVisible) return;
         _editorWasVisible = _model.IsEditorVisible;
-        InputBox.Height = _model.HasItems ? 150 : 132;
+        InputBox.Height = _model.HasItems ? 148 : 128;
         // Undo must not step back across the box being emptied and refilled.
         InputBox.IsUndoEnabled = false;
         Dispatcher.BeginInvoke(() =>
@@ -483,7 +483,7 @@ public partial class MainWindow : Window
         if (NameColumn.CellTemplate != template)
         {
             NameColumn.CellTemplate = template;
-            Resources["RowHeight"] = settings.ShowLocation && width < 640 ? 48.0 : 38.0;
+            Resources["RowHeight"] = settings.ShowLocation && width < 640 ? 44.0 : 36.0;
         }
         shown.Add((StatusColumn, width >= 640 ? 172 : 132));
         if (settings.ShowSize && width >= 440) shown.Add((SizeColumn, 84));

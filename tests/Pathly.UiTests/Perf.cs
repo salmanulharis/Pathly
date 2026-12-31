@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -31,6 +32,7 @@ internal static class Perf
                 case "network": await Network(); break;
                 case "select": await Select(); break;
                 case "cycles": await Cycles(); break;
+                case "memory": await Memory(); break;
                 case "locate": await Locate(); break;
                 case "plan": Plan(); break;
                 default: return 2;
@@ -91,7 +93,16 @@ internal static class Perf
             await Step("search", async () => { h.Model.SearchText = "document"; await Task.Delay(200); }, false);
             h.Model.SearchText = "";
             await Task.Delay(200);
+            var preSortComparer = h.Model.View.CustomSort;
             await Step("sort", () => { h.Model.SortBy(SortColumn.Name); return Task.CompletedTask; }, false);
+            await Harness.Until(() => h.Model.View.CustomSort is not null && h.Model.View.CustomSort != preSortComparer, "the ascending sort to apply");
+            var ascComparer = h.Model.View.CustomSort;
+            var sortClock = Stopwatch.StartNew();
+            h.Model.SortBy(SortColumn.Name); // 2nd click: descending
+            await Harness.Until(() => h.Model.View.CustomSort is not null && h.Model.View.CustomSort != ascComparer, "the descending sort to apply");
+            Note("sort total", sortClock.Elapsed.TotalMilliseconds);
+            h.Model.SortBy(SortColumn.Name); // 3rd click: reset sort
+            await Harness.Idle();
             Note("clear pause", (await Timed(() => { h.Model.Clear.Execute(null); return Task.CompletedTask; })).Pause);
             if (h.Model.GetType().GetProperty("UndoList")?.GetValue(h.Model) is Command undo) await Step("undo", () => { undo.Execute(null); return Task.CompletedTask; }, true);
             h.Window.Close();
@@ -172,6 +183,67 @@ internal static class Perf
         Console.WriteLine($"        idle   {(process.TotalProcessorTime - before).TotalMilliseconds:0} ms of CPU in 5 s with 5,000 results");
         // Only now, after the last reading: what is really retained, as opposed to garbage not collected yet.
         Console.WriteLine($"        live   {GC.GetTotalMemory(forceFullCollection: true) >> 20} MB managed with results");
+        h.Window.Close();
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+
+    private static async Task Memory()
+    {
+        var paths = string.Join("\r\n", [.. Existing(4000), .. Missing(1000)]);
+        var h = new Harness(new Settings());
+        async Task Settle() { while (h.Model.IsChecking || h.Model.Items.Count == 0) await Task.Delay(5); }
+
+        string Snap(string label)
+        {
+            GC.Collect(2, GCCollectionMode.Default, false);
+            using var me = Process.GetCurrentProcess();
+            me.Refresh();
+            var gdi = GetGuiResources(me.Handle, 0);
+            var user = GetGuiResources(me.Handle, 1);
+            var managed = GC.GetTotalMemory(false) >> 20;
+            return $"        {label,-8} priv {me.PrivateMemorySize64 >> 20,4} MB  ws {me.WorkingSet64 >> 20,4} MB  managed {managed,4} MB  handles {me.HandleCount,5}  gdi {gdi,4}  user {user,4}  threads {me.Threads.Count,3}";
+        }
+
+        // Idle baseline
+        await Harness.Idle();
+        Console.WriteLine("200 load/clear cycles with 5,000 entries (4,000 existing + 1,000 missing)");
+        Console.WriteLine(Snap("idle"));
+
+        // Load once to get the "with results" baseline
+        Clipboard.SetText(paths);
+        await h.Press(Key.V, ModifierKeys.Control);
+        await Settle();
+        Console.WriteLine(Snap("loaded"));
+
+        var undo = h.Model.GetType().GetProperty("UndoList")?.GetValue(h.Model) as Command;
+        for (var i = 1; i <= 200; i++)
+        {
+            h.Model.Clear.Execute(null);
+            await Harness.Idle();
+            if (undo is not null) { undo.Execute(null); await Settle(); h.Model.Clear.Execute(null); await Harness.Idle(); }
+            Clipboard.SetText(paths);
+            await h.Press(Key.V, ModifierKeys.Control);
+            await Settle();
+            h.Model.RecheckAll.Execute(null);
+            await Task.Delay(10);
+            h.Model.StopChecking();
+            h.Model.RecheckAll.Execute(null);
+            await Settle();
+            if (i % 20 == 0) Console.WriteLine(Snap($"{i}"));
+        }
+
+        // Final: force full GC and report managed heap
+        await Task.Delay(500);
+        Console.WriteLine(Snap("final"));
+        Console.WriteLine($"        live   {GC.GetTotalMemory(forceFullCollection: true) >> 20} MB managed after full GC");
+
+        using var process = Process.GetCurrentProcess();
+        var before = process.TotalProcessorTime;
+        await Task.Delay(5000);
+        process.Refresh();
+        Console.WriteLine($"        cpu    {(process.TotalProcessorTime - before).TotalMilliseconds:0} ms of CPU in 5 s idle");
         h.Window.Close();
     }
 
@@ -276,4 +348,5 @@ internal static class Perf
 
         public void Dispose() => _stop.Cancel();
     }
+
 }

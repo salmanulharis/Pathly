@@ -32,6 +32,7 @@
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <Resource Include="Assets\Pathly.ico" />
+    <Resource Include="Assets\Pathly-titlebar.png" />
     <InternalsVisibleTo Include="Pathly.UiTests" />
   </ItemGroup>
 </Project>

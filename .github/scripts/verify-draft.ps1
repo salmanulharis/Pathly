@@ -47,7 +47,9 @@ if ($changed) { throw "Changed since the packages were built, so they have to be
 
 # 4. The draft: the tested files from the tested commit, and nothing else.
 $draft = Read-Draft
-if (-not $draft.draft -or $draft.prerelease) { throw "v$Version isn't a draft of a final release." }
+$isBeta = [version]$Version -lt [version]'1.0.0'
+if (-not $draft.draft) { throw "v$Version isn't a draft." }
+if ($draft.prerelease -ne $isBeta) { throw "v$Version must$(if ($isBeta) {''} else {' not'}) be a pre-release." }
 if ($draft.target_commitish -ne $commit) { throw "The draft was built from $($draft.target_commitish), but the files that were tested from $commit." }
 $packages = "Pathly-$Version-Lightweight-x64.zip", "Pathly-$Version-Portable-x64.zip", "Pathly-$Version-Setup-x64.exe"
 if (Compare-Object $packages @($hardware.Files.Keys)) { throw 'The checklist must name exactly the three packages of this version, with their checksums.' }
@@ -89,4 +91,6 @@ foreach ($asset in $draft.assets) {
 # 7. All of this took a while, so look once more.
 if ((Read-Main) -ne $main) { throw 'main changed during these checks. Start a new run.' }
 if ((Get-Print (Read-Draft)) -ne (Get-Print $draft)) { throw 'The draft changed during these checks. Start a new run.' }
-"The draft of $Version may be published: 12 checks approved, 3 packages are the tested ones, built from $commit at $($built.ToString('s'))Z."
+$done = @($hardware.Checks | Where-Object IsDone).Count
+$label = if ($isBeta) { "$done of $($hardware.Checks.Count) checks done (beta pre-release)" } else { "$($hardware.Checks.Count) checks approved" }
+"The draft of $Version may be published: $label, 3 packages are the tested ones, built from $commit at $($built.ToString('s'))Z."
