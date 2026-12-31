@@ -189,6 +189,33 @@ try {
     Test-That 'Nothing else in the workflows publishes' (([regex]::Matches(($workflows.Values -join "`n"), 'draft=false')).Count -eq 1 -and $rest -match 'gh release create .+ --draft ' -and ([regex]::Matches(($workflows.Values -join "`n"), 'gh release (create|edit)|gh api -X|--method')).Count -eq 2)
     Test-That 'Only the release workflow may write' (@($workflows.Keys | Where-Object { $_ -ne 'release.yml' -and $workflows[$_] -match 'contents: write|write-all' }).Count -eq 0)
 
+    # The gh calls must pass flags as separate arguments, not one string.
+    # Run in a child script so the splatting scope matches a real workflow step.
+    $ghTestScript = Join-Path $root 'test-gh-args.ps1'
+    Write-Text $ghTestScript @'
+param($Version)
+$log = @()
+function gh { $script:log += ,@($args); $global:LASTEXITCODE = 0 }
+$env:VERSION = $Version; $env:GITHUB_SHA = 'abc'; $env:GITHUB_REPOSITORY = 'example/pathly'
+$files = @("artifacts/Pathly-$Version-Portable-x64.zip")
+$pre = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease' })
+gh release create "v$env:VERSION" @files --draft @pre --target $env:GITHUB_SHA --title "Pathly $env:VERSION" --notes-file release.md
+$flags = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease'; '--latest=false' } else { '--latest' })
+gh release edit "v$env:VERSION" --draft=false @flags --notes-file release.md
+"CREATE: $($log[0] -join '|')"
+"EDIT: $($log[1] -join '|')"
+'@
+    function Test-GhArgs($label, $version, $expectCreate, $expectEdit) {
+        $lines = @(powershell -NoProfile -ExecutionPolicy Bypass -File $ghTestScript $version)
+        $createArgs = ($lines | Where-Object { $_ -like 'CREATE:*' }) -replace '^CREATE: '
+        $editArgs = ($lines | Where-Object { $_ -like 'EDIT:*' }) -replace '^EDIT: '
+        $okCreate = $createArgs -match $expectCreate; $okEdit = $editArgs -match $expectEdit
+        if (-not $okCreate) { $global:failed++; "FAIL  $label (create): $createArgs" } elseif (-not $okEdit) { $global:failed++; "FAIL  $label (edit): $editArgs" } else { "PASS  $label" }
+    }
+    Test-GhArgs 'Beta gh flags are separate arguments' '0.9.0' '\|--draft\|--prerelease\|--target\|' '\|--draft=false\|--prerelease\|--latest=false\|--notes-file\|'
+    Test-GhArgs 'Stable gh flags are separate arguments' '1.0.0' '\|--draft\|--target\|' '\|--draft=false\|--latest\|--notes-file\|'
+    Remove-Item $ghTestScript -ErrorAction SilentlyContinue
+
     # Pre-release (beta) versions: < 1.0.0 may publish with open hardware checks.
     $betaTemplate = Join-Path $root 'beta-template'
     function New-BetaTemplate {

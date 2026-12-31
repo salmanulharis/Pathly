@@ -1,6 +1,6 @@
 # Checks that need real hardware or accounts
 
-A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. It also refuses while a result in the table isn't written as passed. The table is copied into the text of the release.
+A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. For 1.0.0 and later, it also refuses while a result in the table isn't written as passed. Versions below 1.0.0 may be published as pre-releases while checks are open, so that the beta can ship before all hardware testing is done. The table is copied into the text of the release.
 
 Approved for release: 0.9.0
 
@@ -20,7 +20,7 @@ How to write a result: `Passed, 2027-01-15, Samsung T7`, with your own date and 
 
 Test the files from the draft release, not a build of your own: they are the ones that get published.
 
-The table shows the state for 1.0.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive.
+The table shows the state for 0.9.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive.
 
 | # | Check | Result | What was done, and what remains |
 |---|---|---|---|
