@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path "$PSScriptRoot\..\.."
 $version = ([xml](Get-Content "$repo\Directory.Build.props")).Project.PropertyGroup[0].Version
 $notes = [IO.File]::ReadAllText("$repo\docs\RELEASE-NOTES.md").Replace("`r`n", "`n")
-$changes = [regex]::Match($notes, "(?ms)^## $([regex]::Escape($version))\n(.+?)(?=^## |\z)")
+$changes = [regex]::Match($notes, "(?ms)^## $([regex]::Escape($version))[^\n]*\n(.+?)(?=^## |\z)")
 if (-not $changes.Success) { throw "docs/RELEASE-NOTES.md has no section for $version." }
 
 $hardware = & "$PSScriptRoot\hardware.ps1"
