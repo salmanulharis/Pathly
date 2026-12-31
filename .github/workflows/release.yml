@@ -75,8 +75,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Could not ask GitHub for the existing drafts.' }
           if ($drafts -contains "v$env:VERSION") { throw "There is already a draft of $env:VERSION. It may have been tested, so delete it yourself if it is out of date." }
           $files = "Pathly-$env:VERSION-Portable-x64.zip", "Pathly-$env:VERSION-Lightweight-x64.zip", "Pathly-$env:VERSION-Setup-x64.exe", 'SHA256SUMS.txt' | ForEach-Object { "artifacts/$_" }
-          $pre = if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease' } else { $null }
-          gh release create "v$env:VERSION" @files --draft $pre --target $env:GITHUB_SHA --title "Pathly $env:VERSION" --notes-file release.md
+          $pre = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease' })
+          gh release create "v$env:VERSION" @files --draft @pre --target $env:GITHUB_SHA --title "Pathly $env:VERSION" --notes-file release.md
           if ($LASTEXITCODE) { throw 'The draft could not be created.' }
           "### Draft of $env:VERSION`nNot public. Test these files, then follow docs/RELEASING.md.`n" + '```' + "`n$(Get-Content artifacts/SHA256SUMS.txt -Raw)" + '```' >> $env:GITHUB_STEP_SUMMARY
 
@@ -106,6 +106,6 @@ jobs:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          $latest = if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease --latest=false' } else { '--latest' }
-          gh release edit "v$env:VERSION" --draft=false $latest --notes-file release.md
+          $flags = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease'; '--latest=false' } else { '--latest' })
+          gh release edit "v$env:VERSION" --draft=false @flags --notes-file release.md
           if ($LASTEXITCODE) { throw 'The release could not be published.' }

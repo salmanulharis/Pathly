@@ -28,14 +28,18 @@ The workflow builds and checks the packages and stores them in a draft release. 
 3. When the checks have passed, the run waits. Set the rule "Release lock" to **Disabled** under **Settings > Rules > Rulesets**.
 4. Open the run, choose **Review deployments** and approve `release`.
 5. Set "Release lock" to **Active** again, whether the run succeeded or not.
-6. Remove the notice "There is no public download yet" from `README.md`.
+6. After a stable (non-beta) release, update `README.md` and the website to remove any beta warning.
 
 After your approval, the workflow checks everything again. It refuses if
 - anything was pushed to `main` since the run was started, even a correction in the checklist,
-- a check isn't written as passed, or its date isn't valid, is before the day the packages were built, or is in the future,
 - the draft, its files or its commit differ from what the checklist says,
 - the build time in the checklist doesn't fit the packages and their upload,
 - the program's source has changed since the packages were built.
+
+For 1.0.0 and later, it also refuses if
+- a check isn't written as passed, or its date isn't valid, is before the day the packages were built, or is in the future.
+
+Versions below 1.0.0 skip the check-completion and check-date rules, so they can be published as pre-releases while hardware testing is still open. They are marked as GitHub pre-releases and are never "latest".
 
 Then start a new run. Otherwise it makes the draft public and creates the tag `v<version>` on the commit it was built from. The website then offers the downloads by itself.
 
