@@ -112,6 +112,10 @@ $allowed = '^The draft of 1\.0\.0 may be published'
 try {
     New-Item -ItemType Directory -Force $root | Out-Null
     New-Template
+    # The real checklist, filled in by New-Template, must parse as 15 checks with all done.
+    $tmplText = [IO.File]::ReadAllText("$template\other\docs\HARDWARE-CHECKLIST.md").Replace("`r`n", "`n")
+    $tmplNums = @([regex]::Matches($tmplText, '(?m)^\| (\d+) \|') | ForEach-Object { [int]$_.Groups[1].Value })
+    if (($tmplNums -join ',') -ne (1..15 -join ',')) { "FAIL  Real checklist table has 15 checks in order -> found $($tmplNums.Count)"; $global:failed++ } else { "PASS  Real checklist table has 15 checks in order" }
     Test-Gate 'Everything in order' $allowed
     Test-Gate 'Windows 10 not claimed' $allowed { Push-Change { Edit-Checklist $args[0] '(\| Windows 10 \|) [^|]+' '$1 Not claimed ' } }
     Test-Gate 'Texts and tests newer than the packages' $allowed { Push-Change { Write-Text "$($args[0])\README.md" 'new'; Write-Text "$($args[0])\tests\new.cs" 'new' } }

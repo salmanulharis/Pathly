@@ -108,6 +108,7 @@ public sealed partial class MainViewModel
         // Quietly: the text box would lay out every line only to be collapsed a moment later.
         SetInputQuietly(extra.Length == 0 ? input : input.TrimEnd() + Environment.NewLine + extra);
         _appliedInput = InputText;
+        _sortVersion++;
         Items.ReplaceAll(list);
         if (_isSubmitting) _ = SubmitAsync(recheck: false);
         if (list.Count > 0 && CollapsesAfterSubmit) _isInputOpen = false;

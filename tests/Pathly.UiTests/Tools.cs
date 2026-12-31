@@ -767,6 +767,85 @@ internal static partial class Flow
         Assert.Contains(h.Item("sel10.txt"), list.SelectedItems.Cast<ResultItem>());
     }
 
+    private static async Task Sort_by_size_status_and_modified_while_checks_are_updating(Harness h, TempFolder t)
+    {
+        var existing = Enumerable.Range(0, 7000).Select(i => t.File($"e{i:00000}.txt", new string('x', i % 500))).ToArray();
+        var missing = Enumerable.Range(0, 3000).Select(i => t.At($"m{i:00000}.txt")).ToArray();
+        _ = h.Model.AddLines([.. existing, .. missing]);
+        await Task.Delay(20);
+        Assert.True(h.Model.IsChecking);
+
+        foreach (var column in new[] { SortColumn.Size, SortColumn.Status, SortColumn.Modified })
+        {
+            h.Model.SortBy(column);
+            await Task.Delay(10);
+            h.Model.SortBy(column); // descending
+        }
+
+        await h.Checked();
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+
+        // The final sort is Modified descending. Verify no crash and correct item count.
+        Assert.Equal(SortColumn.Modified, h.Model.Sort);
+        Assert.True(h.Model.SortDescending);
+        Assert.Equal(10000, h.Model.Items.Count);
+        Assert.True(h.Model.HasVisibleResults);
+
+        // Verify the view is actually sorted: modified values must be in descending order (nulls at end).
+        var items = h.Model.View.Cast<ResultItem>().ToList();
+        for (var i = 1; i < items.Count; i++)
+        {
+            var prev = items[i - 1].Result.Modified;
+            var curr = items[i].Result.Modified;
+            if (prev is not null && curr is not null)
+                Assert.True(prev >= curr, $"Row {i}: {prev} should be >= {curr}");
+        }
+    }
+
+    private static async Task Filter_sort_recheck_updates_state_after_items_change_group(Harness h, TempFolder t)
+    {
+        // Start with 50 existing files and 50 that will initially be missing.
+        var existing = Enumerable.Range(0, 50).Select(i => t.File($"a{i:00}.txt")).ToArray();
+        var willAppear = Enumerable.Range(0, 50).Select(i => t.At($"b{i:00}.txt")).ToArray();
+        await Load(h, [.. existing, .. willAppear]);
+
+        // Sort by status (Found before Missing), filter to Missing.
+        h.Model.SortBy(SortColumn.Status);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        var missingFilter = h.Model.Filters.First(f => f.Filter == ResultFilter.Missing);
+        missingFilter.Select.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(50, h.Model.View.Count);
+
+        // Create the missing files so they change group on recheck.
+        foreach (var path in willAppear) File.WriteAllText(path, "now exists");
+        h.Model.RecheckAll.Execute(null);
+        await h.Checked();
+        await Harness.Idle();
+        await Task.Delay(200);
+        await Harness.Idle();
+
+        // With the Missing filter still active, all 50 items moved to Found — view should be empty.
+        Assert.Equal(0, h.Model.View.Count);
+        Assert.False(h.Model.HasVisibleResults, "HasVisibleResults should be false when filter hides all items");
+        Assert.Equal(0, h.Model.Filters.First(f => f.Filter == ResultFilter.Missing).Count);
+        Assert.Equal(100, h.Model.Filters.First(f => f.Filter == ResultFilter.Files).Count);
+
+        // Switch to Files filter — should show all 100 items in correct sort order.
+        var filesFilter = h.Model.Filters.First(f => f.Filter == ResultFilter.Files);
+        filesFilter.Select.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(100, h.Model.View.Count);
+        Assert.True(h.Model.HasVisibleResults);
+
+        // Commands should reflect the visible state.
+        Assert.True(h.Model.Clear.CanExecute(null));
+    }
+
     private static async Task Headers_align_with_cell_content(Harness h, TempFolder t)
     {
         await Load(h, Enumerable.Range(0, 10).Select(i => t.File($"file{i:00}.txt")).ToArray());

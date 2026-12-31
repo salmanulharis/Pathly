@@ -361,6 +361,7 @@ public sealed partial class MainViewModel
         InputText = string.Join(Environment.NewLine, new[] { InputText.TrimEnd() }.Concat(added.Select(i => i.Entry.Value)));
         _appliedInput = InputText;
         if (_isSubmitting) _ = SubmitAsync(recheck: false);
+        _sortVersion++;
         Items.ReplaceAll(next);
         StartCheck(added);
         SelectionRequested?.Invoke(added);
@@ -405,6 +406,7 @@ public sealed partial class MainViewModel
             {
                 foreach (var extra in Items.Except(unique).Where(i => i.Status == Availability.Checking)) { extra.CancelCheck(); _pending--; }
                 recheck.IntersectWith(unique);
+                _sortVersion++;
                 Items.ReplaceAll(unique);
             }
         }

@@ -228,6 +228,7 @@ public sealed partial class MainViewModel : Observable
         var canUndo = removed > 0 && !_baseChanged && RememberList("Edit list", _appliedInput);
         if (changed)
         {
+            _sortVersion++;
             ResetFilters(refreshView: false);
             Items.ReplaceAll(next);
         }
@@ -261,6 +262,7 @@ public sealed partial class MainViewModel : Observable
         var canUndo = RememberList("Clear", InputText);
         CancelSubmission();
         StopChecking();
+        _sortVersion++;
         ResetFilters(refreshView: false);
         Items.ReplaceAll([]);
         InputText = "";
@@ -293,6 +295,7 @@ public sealed partial class MainViewModel : Observable
         var canUndo = RememberList("Remove from list", InputText);
         var keys = gone.Select(i => i.Entry.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var item in gone.Where(i => i.Status == Availability.Checking)) { item.CancelCheck(); _pending--; }
+        _sortVersion++;
         Items.ReplaceAll(Items.Where(i => !gone.Contains(i)).ToList());
         RewriteInput(e => keys.Contains(e.Key) ? null : e.Original);
         RaiseInputState();
@@ -345,7 +348,7 @@ public sealed partial class MainViewModel : Observable
         if (finished)
         {
             _drain.Stop();
-            if (_sort != SortColumn.None) { _ = ApplySortAsync(); Raise(nameof(HasVisibleResults)); UpdateScope(); RefreshCommands(); }
+            if (_sort != SortColumn.None) _ = ApplySortAsync();
             else if (_filter != ResultFilter.All || SearchText.Length > 0) RefreshView();
         }
         if (any || finished) UpdateSummary();
@@ -402,13 +405,36 @@ public sealed partial class MainViewModel : Observable
     {
         if (_sort == SortColumn.None || Items.Count == 0) return;
         var version = ++_sortVersion;
-        var comparer = new ItemComparer(_sort, SortDescending);
-        var snapshot = Items.ToArray();
-        await Task.Run(() => Array.Sort(snapshot, comparer));
+        var column = _sort;
+        var descending = SortDescending;
+
+        var count = Items.Count;
+        var items = new ResultItem[count];
+        var keys = new SortKey[count];
+        for (var i = 0; i < count; i++)
+        {
+            var item = Items[i];
+            items[i] = item;
+            keys[i] = new SortKey(item.Status, item.Result.Size, item.Result.Modified, item.Name, item.Location, item.FullText);
+        }
+
+        try
+        {
+            await Task.Run(() => Array.Sort(keys, items, new KeyComparer(column, descending)));
+        }
+        catch
+        {
+            if (version == _sortVersion) RefreshView();
+            return;
+        }
+
         if (version != _sortVersion) return;
-        var order = new Dictionary<ResultItem, int>(snapshot.Length);
-        for (var i = 0; i < snapshot.Length; i++) order[snapshot[i]] = i;
+        var order = new Dictionary<ResultItem, int>(count);
+        for (var i = 0; i < count; i++) order[items[i]] = i;
         View.CustomSort = new PrecomputedComparer(order);
+        Raise(nameof(HasVisibleResults));
+        UpdateScope();
+        RefreshCommands();
     }
 
     private void SetFilter(ResultFilter filter)
@@ -473,25 +499,26 @@ public sealed partial class MainViewModel : Observable
 
     internal static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
 
-    private sealed class ItemComparer(SortColumn column, bool descending) : System.Collections.IComparer
+    private readonly record struct SortKey(Availability Status, long? Size, DateTime? Modified, string Name, string Location, string FullText);
+
+    private sealed class KeyComparer(SortColumn column, bool descending) : IComparer<SortKey>
     {
-        public int Compare(object? a, object? b)
+        public int Compare(SortKey x, SortKey y)
         {
-            var (x, y) = ((ResultItem)a!, (ResultItem)b!);
             var order = column switch
             {
                 SortColumn.Name => StrCmpLogicalW(x.Name, y.Name),
                 SortColumn.Location => StrCmpLogicalW(x.Location, y.Location),
                 SortColumn.Status => x.Status.CompareTo(y.Status),
-                SortColumn.Size => Nullable.Compare(x.Result.Size, y.Result.Size),
-                _ => Nullable.Compare(x.Result.Modified, y.Result.Modified),
+                SortColumn.Size => Nullable.Compare(x.Size, y.Size),
+                _ => Nullable.Compare(x.Modified, y.Modified),
             };
             if (order == 0) return StrCmpLogicalW(x.FullText, y.FullText);
             return descending ? -order : order;
         }
 
         [DllImport("shlwapi", CharSet = CharSet.Unicode)]
-        private static extern int StrCmpLogicalW(string a, string b); // Explorer's ordering: file2 before file10
+        private static extern int StrCmpLogicalW(string a, string b);
     }
 
     private sealed class PrecomputedComparer(Dictionary<ResultItem, int> order) : System.Collections.IComparer

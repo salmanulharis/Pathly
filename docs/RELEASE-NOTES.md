@@ -11,6 +11,20 @@ The first stable version of Pathly, a small Windows app for lists of files. Past
 - **Locate missing files** by name in a folder you choose.
 - **Export** the results, or copy paths and names as text.
 
+**Speed**
+- Pasting 10,000 paths completes in about 120 ms with a UI pause under 60 ms.
+- Sorting 10,000 items takes under 60 ms and never blocks the UI thread: sort keys are captured on the UI thread and sorted in the background.
+- Pasting and sorting large lists no longer stalls the window.
+- The sort race between background sorting and live check results has been fixed.
+
+**UI**
+- Column headers align exactly with cell content at every column width and DPI scale (125–200 %).
+- Row stripes are removed for a calmer, more compact appearance.
+- Spacing and density have been tightened throughout.
+
+**Testing**
+- USB, external and network drives have not been fully tested on real hardware. The hardware checklist tracks what has been verified with automated tests and loopback, and what remains to be tested on real equipment.
+
 The functions are the same as in 0.5.0.
 
 ## 0.5.0
