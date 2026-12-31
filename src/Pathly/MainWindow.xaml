@@ -290,7 +290,7 @@
             <!-- Results -->
             <Border Grid.Row="3" Margin="16,0" CornerRadius="8" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Visibility="{Binding HasItems, Converter={StaticResource ShowWhen}}">
                 <Grid>
-                    <c:ResultsList x:Name="Results" ItemsSource="{Binding View}" AlternationCount="2" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" SelectionMode="Extended" AutomationProperties.Name="Results"
+                    <c:ResultsList x:Name="Results" ItemsSource="{Binding View}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" SelectionMode="Extended" AutomationProperties.Name="Results"
                                    SelectionChanged="OnSelectionChanged" MouseDoubleClick="OnRowDoubleClick" SizeChanged="OnResultsSizeChanged"
                                    GridViewColumnHeader.Click="OnHeaderClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
                                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0.5" VirtualizingPanel.CacheLengthUnit="Page">

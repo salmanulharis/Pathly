@@ -677,6 +677,96 @@ internal static partial class Flow
         await Harness.Idle();
     }
 
+    // ---------- Sort and check fast paths ----------
+
+    private static async Task Sorting_while_checks_are_still_running_shows_the_final_order(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 200).Select(i => t.File($"file{i:000}.txt")).ToArray();
+        _ = h.Model.AddLines(files);
+        await Task.Delay(30);
+        Assert.True(h.Model.IsChecking);
+        h.Model.SortBy(SortColumn.Name);
+        await h.Checked();
+        await Harness.Idle();
+        var names = h.Model.View.Cast<ResultItem>().Select(i => i.Name).ToList();
+        var sorted = names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.Equal(sorted, names);
+    }
+
+    private static async Task Two_quick_sort_clicks_last_one_wins(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 100).Select(i => t.File($"item{i:000}.txt")).ToArray();
+        await Load(h, files);
+        h.Model.SortBy(SortColumn.Name);
+        h.Model.SortBy(SortColumn.Name);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        Assert.True(h.Model.SortDescending);
+        var names = h.Model.View.Cast<ResultItem>().Select(i => i.Name).ToList();
+        var sorted = names.OrderByDescending(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.Equal(sorted, names);
+    }
+
+    private static async Task Clear_while_sort_is_running_does_not_crash(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 500).Select(i => t.File($"z{i:000}.txt")).ToArray();
+        await Load(h, files);
+        h.Model.SortBy(SortColumn.Name);
+        h.Model.Clear.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(0, h.Model.Items.Count);
+        Assert.Equal(0, h.Model.View.Count);
+    }
+
+    private static async Task Undo_while_sort_is_active_restores_entries(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 50).Select(i => t.File($"u{i:00}.txt")).ToArray();
+        await Load(h, files);
+        h.Model.SortBy(SortColumn.Name);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        h.Select(h.Item("u00.txt"));
+        await Harness.Idle();
+        h.Model.RemoveSelected.Execute(null);
+        await Harness.Idle();
+        Assert.Equal(49, h.Model.Items.Count);
+        h.Model.UndoList.Execute(null);
+        await h.Checked();
+        Assert.Equal(50, h.Model.Items.Count);
+    }
+
+    private static async Task BeginCheckSilent_leaves_no_stale_status(Harness h, TempFolder t)
+    {
+        var existing = Enumerable.Range(0, 50).Select(i => t.File($"s{i:00}.txt")).ToArray();
+        var missing = Enumerable.Range(0, 50).Select(i => t.At($"gone{i:00}.txt")).ToArray();
+        await Load(h, [.. existing, .. missing]);
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("s")), i => Assert.Equal(Availability.Found, i.Status));
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("gone")), i => Assert.Equal(Availability.Missing, i.Status));
+        h.Model.RecheckAll.Execute(null);
+        await h.Checked();
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("s")), i => Assert.Equal(Availability.Found, i.Status));
+        Assert.All(h.Model.Items.Where(i => i.Name.StartsWith("gone")), i => Assert.Equal(Availability.Missing, i.Status));
+    }
+
+    private static async Task Selection_survives_sort_refresh(Harness h, TempFolder t)
+    {
+        var files = Enumerable.Range(0, 20).Select(i => t.File($"sel{i:00}.txt")).ToArray();
+        await Load(h, files);
+        var list = h.Get<ResultsList>("Results");
+        h.Select(h.Item("sel05.txt"), h.Item("sel10.txt"));
+        await Harness.Idle();
+        Assert.Equal(2, h.Model.Selection.Count);
+        h.Model.SortBy(SortColumn.Name);
+        await Harness.Idle();
+        await Task.Delay(100);
+        await Harness.Idle();
+        Assert.Equal(2, list.SelectedItems.Count);
+        Assert.Contains(h.Item("sel05.txt"), list.SelectedItems.Cast<ResultItem>());
+        Assert.Contains(h.Item("sel10.txt"), list.SelectedItems.Cast<ResultItem>());
+    }
+
     private static async Task Narrow_windows_show_the_location_under_the_name(Harness h, TempFolder t)
     {
         await Load(h, t.File("a.txt"));

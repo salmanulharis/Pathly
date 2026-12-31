@@ -290,7 +290,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="GridViewColumnHeader">
                     <Grid>
-                        <Border Background="Transparent" Padding="8,0"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Border>
+                        <Border Background="Transparent" Padding="1,0"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></Border>
                         <!-- WPF resizes the column when this named part is dragged. -->
                         <Thumb x:Name="PART_HeaderGripper" Width="9" Margin="0,0,-4,0" HorizontalAlignment="Right" Cursor="SizeWE">
                             <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"><Border Width="1" Margin="0,9" Background="{DynamicResource Line}"/></Border></ControlTemplate></Thumb.Template>
@@ -320,7 +320,6 @@
                         <GridViewRowPresenter VerticalAlignment="Center" Margin="-5,0"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="ItemsControl.AlternationIndex" Value="1"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Stripe}"/></Trigger>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
                         <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Selected}"/></Trigger>
                         <DataTrigger Binding="{Binding IsCut}" Value="True"><Setter TargetName="Row" Property="Opacity" Value="0.5"/></DataTrigger>

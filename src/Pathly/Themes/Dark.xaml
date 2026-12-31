@@ -18,5 +18,4 @@
     <SolidColorBrush x:Key="DangerHover" Color="#B91C1C"/>
     <SolidColorBrush x:Key="Scrim" Color="#99000000"/>
     <SolidColorBrush x:Key="Thumb" Color="#59FFFFFF"/>
-    <SolidColorBrush x:Key="Stripe" Color="#08FFFFFF"/>
 </ResourceDictionary>
