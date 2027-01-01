@@ -74,7 +74,8 @@ public class LocateAndListTests
         var (found, summary) = await Search(["index.html"], t.Root);
         Assert.Equal((MissingFileLocator.MaxMatchesPerName, MissingFileLocator.MaxMatchesPerName + 5), (found.Count, summary.Totals["INDEX.html"]));
         using var cts = new CancellationTokenSource();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MissingFileLocator.SearchAsync(["index.html"], [t.Root], _ => cts.Cancel(), null, cts.Token));
+        // Cancel() would continue this test on the search's own thread, whose file calls are being aborted.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MissingFileLocator.SearchAsync(["index.html"], [t.Root], _ => cts.CancelAsync(), null, cts.Token));
     }
 
     [Theory]

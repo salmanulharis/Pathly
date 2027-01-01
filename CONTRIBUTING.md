@@ -24,4 +24,4 @@ You need 64-bit Windows and the .NET 10 SDK.
 - Warnings count as errors. Follow the style of the code around your change.
 - Don't include real names, paths or file lists in issues, tests or pictures.
 
-Open a pull request against `main` and say what you tested, and on which version of Windows. Your contribution is published under the [MIT License](LICENSE).
+Open a pull request against `main` and say what you tested, and on which version of Windows. Pull requests only run the tests. Packages are built when the owner [releases a version](docs/RELEASING.md). Your contribution is published under the [MIT License](LICENSE).

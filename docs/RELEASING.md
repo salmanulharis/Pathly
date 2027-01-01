@@ -1,53 +1,38 @@
 # Releasing a version
 
-Nothing is published automatically. A push to `main` builds and checks all packages, but doesn't offer them for download.
+Commits, pull requests and merges only run tests. Packages are built only when an exact version tag like `v1.2.3` is pushed. Tags like `v1.2.3-rc1` do nothing.
 
-## 1. Prepare a draft
-1. Set the version in `Directory.Build.props` and describe it in [RELEASE-NOTES.md](RELEASE-NOTES.md) under a heading with the same number. Push to `main`.
-2. On GitHub, open **Actions > Release > Run workflow**, enter the version and choose **draft**.
-
-The workflow builds and checks the packages and stores them in a draft release. Only people who can write to the repository can see or download it. There is no tag yet, and the website ignores it.
-
-3. Copy the commit and the three checksums from the summary of the run into [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md). They tie the approval to these files.
-4. Add the time the build finished: the end of the step **Build and validate the packages** in the job **Prepare the draft**. This command shows it, with the number of the run from its address:
+1. **Set the version and notes.** Change the version in `Directory.Build.props` and describe it in [RELEASE-NOTES.md](RELEASE-NOTES.md) under a heading with the same number.
+2. **Merge** this to `main` through a pull request.
+3. **From 1.0.0 on, test first.** Build the packages with `publish.ps1` from that commit, do every check in [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md), and merge the results, the tested commit and `Approved for release: <version>`. Versions below 1.0.0 skip this step. They become pre-releases and are never "latest".
+4. **Push the tag**, on a commit of `main` that has all of this:
 
    ```
-   gh api repos/salmanulharis/Pathly/actions/runs/<number>/jobs --jq '.jobs[] | select(.name == "Prepare the draft") | .steps[] | select(.name == "Build and validate the packages") | .completed_at'
+   git switch main
+   git pull
+   git tag v1.2.3
+   git push origin v1.2.3
    ```
 
-   No check from before that day counts. The workflow compares the time with the files inside the packages and with the time GitHub received them, so a wrong one is refused.
+5. **Approve.** The run checks the tag, runs the tests, builds the packages and stores them in a private draft. Then it waits. If you want, download the files from the draft and try them. Open the run, choose **Review deployments** and approve `release`. The run compares the files with the ones it built and makes them public. The website then offers them by itself.
 
-## 2. Test it
-1. Download the files from the draft and compare them with `SHA256SUMS.txt`.
-2. Work through [HARDWARE-CHECKLIST.md](HARDWARE-CHECKLIST.md) with exactly these files, and record each result in the table.
-3. If something has to be fixed in the program, delete the draft and start again. Changes in `docs`, `website`, `tests` and `README.md` are fine. Changes in `.github/workflows` are not: GitHub doesn't let a workflow publish a version whose workflow files differ from those in `main`.
+After the first version without "beta", remove the beta warnings from `README.md` and the website.
 
-## 3. Publish
-1. When every check is done, change the line in the checklist to `Approved for release: <version>`. Push to `main`.
-2. Run the workflow again with the same version and **publish**. Don't push anything until it has finished.
-3. When the checks have passed, the run waits. Open it, choose **Review deployments** and approve `release`.
-4. After a stable (non-beta) release, update `README.md` and the website to remove any beta warning.
+**Never press "Publish release" on a draft.** It would become public at once, without your approval of `release` and without the last check. Nothing else prevents it.
 
-After your approval, the workflow checks everything again. It refuses if
-- anything was pushed to `main` since the run was started, even a correction in the checklist,
-- the draft, its files or its commit differ from what the checklist says,
-- the build time in the checklist doesn't fit the packages and their upload,
-- the program's source has changed since the packages were built.
+## If a run fails before the version is public
+Look on the [Releases](https://github.com/salmanulharis/Pathly/releases) page first. If the version is public there, don't reuse its number: release a new one.
 
-For 1.0.0 and later, it also refuses if
-- a check isn't written as passed, or its date isn't valid, is before the day the packages were built, or is in the future.
+1. Delete the draft of this version, if there is one. Every run refuses to replace it.
+2. If the cause was temporary, such as a network error, choose **Re-run all jobs** in the run.
+3. If something has to be changed, delete the tag, merge the fix, and push the tag again on the new commit:
 
-Versions below 1.0.0 skip the check-completion and check-date rules, so they can be published as pre-releases while hardware testing is still open. They are marked as GitHub pre-releases and are never "latest".
+   ```
+   git push origin --delete v1.2.3
+   git tag -d v1.2.3
+   ```
 
-Then start a new run. Otherwise it makes the draft public and creates the tag `v<version>` on the commit it was built from. The website then offers the downloads by itself.
+The same applies if you reject the approval.
 
-**Never press "Publish release" on a draft.** It would become public at once, without your approval of `release` and without any of these checks. Nothing else prevents it.
-
-| File | |
-|---|---|
-| `Pathly-<version>-Portable-x64.zip` | Primary download |
-| `Pathly-<version>-Lightweight-x64.zip` | Needs the .NET 10 Desktop Runtime |
-| `Pathly-<version>-Setup-x64.exe` | Per-user installer |
-| `SHA256SUMS.txt` | Checksums |
-
-**To withdraw a version**, delete its release on GitHub. The website then offers the previous one, or none.
+## To withdraw a version
+Delete its release on GitHub, but keep the tag. The website then offers the previous version, or none.

@@ -1,22 +1,10 @@
 name: Release
 
-# Two stages, see docs/RELEASING.md:
-#   draft    builds the packages and stores them in a draft release. Only people who can write to the repository see it.
-#   publish  makes exactly those files public. It needs a complete, approved docs/HARDWARE-CHECKLIST.md, passing
-#            checks, and the owner's approval of the waiting "release" environment.
+# Only an exact version tag like v1.2.3 starts this, see docs/RELEASING.md. One run tests, builds the packages, stores them
+# in a private draft, waits for the owner's approval of the "release" environment, and makes exactly those files public.
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Version, as in Directory.Build.props (for example 1.0.0)
-        required: true
-        type: string
-      stage:
-        description: Prepare a private draft, or publish the draft that was tested
-        required: true
-        type: choice
-        options: [draft, publish]
-        default: draft
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -27,63 +15,75 @@ concurrency:
 
 jobs:
   gate:
-    name: Check the version and the approval on record
+    name: Check the tag
     runs-on: windows-2025
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: .github/scripts/check-approval.ps1 -Version $env:VERSION -Publish:($env:STAGE -ne 'draft')
+          fetch-depth: 0
+      - name: Check the tag
         env:
-          VERSION: ${{ inputs.version }}
-          STAGE: ${{ inputs.stage }}
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/check-tag.ps1 -Tag $env:TAG
 
   checks:
     name: Checks
     needs: gate
     uses: ./.github/workflows/ci.yml
 
-  draft:
-    name: Prepare the draft
-    if: inputs.stage == 'draft'
+  build:
+    name: Build the packages
     needs: checks
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: write # for the draft
+    outputs:
+      sums: ${{ steps.draft.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Again, because only a token that may write sees drafts.
+      - name: Check the tag and existing drafts
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/check-tag.ps1 -Tag $env:TAG
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: Get Inno Setup
         run: .github/scripts/get-inno-setup.ps1
+      # Checks names, versions and contents, starts each build from its folder and from its zip, and compiles the installer.
       - name: Build and validate the packages
         run: ./publish.ps1
       - name: Release text
         run: .github/scripts/release-text.ps1 -Out release.md
+      # A draft, not files attached to the run: those are downloads anyone can use.
       - name: Store them as a draft
+        id: draft
         env:
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          $drafts = gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name'
-          if ($LASTEXITCODE) { throw 'Could not ask GitHub for the existing drafts.' }
-          if ($drafts -contains "v$env:VERSION") { throw "There is already a draft of $env:VERSION. It may have been tested, so delete it yourself if it is out of date." }
-          $files = "Pathly-$env:VERSION-Portable-x64.zip", "Pathly-$env:VERSION-Lightweight-x64.zip", "Pathly-$env:VERSION-Setup-x64.exe", 'SHA256SUMS.txt' | ForEach-Object { "artifacts/$_" }
-          $pre = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease' })
-          gh release create "v$env:VERSION" @files --draft @pre --target $env:GITHUB_SHA --title "Pathly $env:VERSION" --notes-file release.md
+          $version = $env:TAG.Substring(1)
+          $names = "Pathly-$version-Portable-x64.zip", "Pathly-$version-Lightweight-x64.zip", "Pathly-$version-Setup-x64.exe", 'SHA256SUMS.txt'
+          $sums = $names | ForEach-Object { "$((Get-FileHash "artifacts/$_" -Algorithm SHA256).Hash.ToLowerInvariant())  $_" }
+          $files = $names | ForEach-Object { "artifacts/$_" }
+          $pre = @(if ([version]$version -lt [version]'1.0.0') { '--prerelease' })
+          gh release create $env:TAG @files --draft --verify-tag @pre --title "Pathly $version" --notes-file release.md
           if ($LASTEXITCODE) { throw 'The draft could not be created.' }
-          "### Draft of $env:VERSION`nNot public. Test these files, then follow docs/RELEASING.md.`n" + '```' + "`n$(Get-Content artifacts/SHA256SUMS.txt -Raw)" + '```' >> $env:GITHUB_STEP_SUMMARY
+          "sums=$($sums -join ';')" >> $env:GITHUB_OUTPUT
+          "### Draft of $version`nNot public yet. It waits for the approval of ``release``.`n" + '```' + "`n$($sums -join "`n")`n" + '```' >> $env:GITHUB_STEP_SUMMARY
 
   publish:
     name: Publish
-    if: inputs.stage == 'publish'
-    needs: checks
+    needs: build
     runs-on: windows-2025
     timeout-minutes: 10
     environment: release # waits here for the owner
@@ -93,19 +93,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - name: Verify the draft
         env:
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ github.ref_name }}
+          SUMS: ${{ needs.build.outputs.sums }}
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/verify-draft.ps1 -Version $env:VERSION -Folder draft
-      - name: Release text, with the final results
-        run: .github/scripts/release-text.ps1 -Out release.md
+        run: .github/scripts/verify-draft.ps1 -Tag $env:TAG -Sums $env:SUMS -Folder draft
       - name: Make it public
         env:
-          VERSION: ${{ inputs.version }}
+          TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          $flags = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease'; '--latest=false' } else { '--latest' })
-          gh release edit "v$env:VERSION" --draft=false @flags --notes-file release.md
+          $flags = @(if ([version]$env:TAG.Substring(1) -lt [version]'1.0.0') { '--prerelease'; '--latest=false' } else { '--latest' })
+          gh release edit $env:TAG --draft=false --verify-tag @flags
           if ($LASTEXITCODE) { throw 'The release could not be published.' }
