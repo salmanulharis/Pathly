@@ -189,32 +189,35 @@ try {
     Test-That 'Nothing else in the workflows publishes' (([regex]::Matches(($workflows.Values -join "`n"), 'draft=false')).Count -eq 1 -and $rest -match 'gh release create .+ --draft ' -and ([regex]::Matches(($workflows.Values -join "`n"), 'gh release (create|edit)|gh api -X|--method')).Count -eq 2)
     Test-That 'Only the release workflow may write' (@($workflows.Keys | Where-Object { $_ -ne 'release.yml' -and $workflows[$_] -match 'contents: write|write-all' }).Count -eq 0)
 
-    # The gh calls must pass flags as separate arguments, not one string.
-    # Run in a child script so the splatting scope matches a real workflow step.
-    $ghTestScript = Join-Path $root 'test-gh-args.ps1'
-    Write-Text $ghTestScript @'
-param($Version)
-$log = @()
-function gh { $script:log += ,@($args); $global:LASTEXITCODE = 0 }
-$env:VERSION = $Version; $env:GITHUB_SHA = 'abc'; $env:GITHUB_REPOSITORY = 'example/pathly'
-$files = @("artifacts/Pathly-$Version-Portable-x64.zip")
-$pre = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease' })
-gh release create "v$env:VERSION" @files --draft @pre --target $env:GITHUB_SHA --title "Pathly $env:VERSION" --notes-file release.md
-$flags = @(if ([version]$env:VERSION -lt [version]'1.0.0') { '--prerelease'; '--latest=false' } else { '--latest' })
-gh release edit "v$env:VERSION" --draft=false @flags --notes-file release.md
-"CREATE: $($log[0] -join '|')"
-"EDIT: $($log[1] -join '|')"
-'@
-    function Test-GhArgs($label, $version, $expectCreate, $expectEdit) {
-        $lines = @(powershell -NoProfile -ExecutionPolicy Bypass -File $ghTestScript $version)
-        $createArgs = ($lines | Where-Object { $_ -like 'CREATE:*' }) -replace '^CREATE: '
-        $editArgs = ($lines | Where-Object { $_ -like 'EDIT:*' }) -replace '^EDIT: '
-        $okCreate = $createArgs -match $expectCreate; $okEdit = $editArgs -match $expectEdit
-        if (-not $okCreate) { $global:failed++; "FAIL  $label (create): $createArgs" } elseif (-not $okEdit) { $global:failed++; "FAIL  $label (edit): $editArgs" } else { "PASS  $label" }
+    # The steps that call gh, taken from release.yml and run as they are, in a process of their own. Only gh is a stand-in.
+    function Get-StepScript($name) {
+        $found = [regex]::Matches($release, "(?m)^      - name: $([regex]::Escape($name))\n(?:        .*\n)*?        run: \|\n((?:          .*(?:\n|\z)|\n)+)")
+        if ($found.Count -ne 1) { throw "release.yml must have exactly one step '$name' with a script, but has $($found.Count)." }
+        $found[0].Groups[1].Value -replace '(?m)^          ', ''
     }
-    Test-GhArgs 'Beta gh flags are separate arguments' '0.9.0' '\|--draft\|--prerelease\|--target\|' '\|--draft=false\|--prerelease\|--latest=false\|--notes-file\|'
-    Test-GhArgs 'Stable gh flags are separate arguments' '1.0.0' '\|--draft\|--target\|' '\|--draft=false\|--latest\|--notes-file\|'
-    Remove-Item $ghTestScript -ErrorAction SilentlyContinue
+    function Test-GhCalls($name, $step, $version, [object[]]$expected) {
+        $folder = Join-Path $root ([guid]::NewGuid().ToString('N').Substring(0, 8))
+        Write-Text "$folder\artifacts\SHA256SUMS.txt" 'sums'
+        $standIn = "`$ErrorActionPreference = 'Stop'`nfunction gh { `$global:LASTEXITCODE = 0; Add-Content -LiteralPath '$folder\calls.txt' (ConvertTo-Json @(`$args) -Compress) }`n"
+        [IO.File]::WriteAllText("$folder\step.ps1", $standIn + (Get-StepScript $step), [Text.UTF8Encoding]::new($true))
+        $env:VERSION = $version; $env:GITHUB_SHA = 'abc'; $env:GITHUB_STEP_SUMMARY = "$folder\summary.md"
+        Push-Location $folder
+        try { $output = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File "$folder\step.ps1"; $code = $LASTEXITCODE }
+        finally { Pop-Location; Remove-Item Env:VERSION, Env:GITHUB_SHA, Env:GITHUB_STEP_SUMMARY }
+        $calls = @(if (Test-Path "$folder\calls.txt") { Get-Content "$folder\calls.txt" }) -join "`n"
+        $wanted = @($expected | ForEach-Object { ConvertTo-Json @($_) -Compress }) -join "`n"
+        $ok = $code -eq 0 -and $calls -ceq $wanted
+        if (-not $ok) { $global:failed++ }
+        "$(if ($ok) { 'PASS' } else { 'FAIL' })  $name$(if (-not $ok) { " -> exit code $code $output`n  expected: $wanted`n  called:   $calls" })"
+    }
+    foreach ($case in @{ Version = '0.9.0'; Create = @('--prerelease'); Edit = @('--prerelease', '--latest=false') }, @{ Version = '1.0.0'; Create = @(); Edit = @('--latest') }) {
+        $v = $case.Version
+        $list = @('api', 'repos/example/pathly/releases', '--paginate', '--jq', '.[].tag_name')
+        $create = @('release', 'create', "v$v") + @("Pathly-$v-Portable-x64.zip", "Pathly-$v-Lightweight-x64.zip", "Pathly-$v-Setup-x64.exe", 'SHA256SUMS.txt' | ForEach-Object { "artifacts/$_" }) + '--draft' + $case.Create + @('--target', 'abc', '--title', "Pathly $v", '--notes-file', 'release.md')
+        $edit = @('release', 'edit', "v$v", '--draft=false') + $case.Edit + @('--notes-file', 'release.md')
+        Test-GhCalls "The draft step of release.yml calls gh correctly for $v" 'Store them as a draft' $v @($list, $create)
+        Test-GhCalls "The publish step of release.yml calls gh correctly for $v" 'Make it public' $v @(, $edit)
+    }
 
     # Pre-release (beta) versions: < 1.0.0 may publish with open hardware checks.
     $betaTemplate = Join-Path $root 'beta-template'

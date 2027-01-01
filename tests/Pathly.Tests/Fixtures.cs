@@ -73,6 +73,12 @@ public sealed class TestServer : IDisposable
     public string Base { get; }
     public ConcurrentBag<(string Method, string Path, string? Authorization, string? Range)> Requests { get; } = [];
     public ConcurrentDictionary<string, long> BytesSent { get; } = new();
+    private readonly TaskCompletionSource _delayedAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _delayedMayAnswer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes once /delayed.txt was asked for. Its answer is held back until <see cref="AnswerDelayed"/>, so nothing has been written yet.</summary>
+    public Task DelayedAsked => _delayedAsked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    public void AnswerDelayed() => _delayedMayAnswer.SetResult();
 
     public TestServer()
     {
@@ -142,7 +148,8 @@ public sealed class TestServer : IDisposable
                 case "/partial": c.Response.StatusCode = 206; await Send(c, new byte[10], head); break;
                 case "/accepted": c.Response.StatusCode = 202; await Send(c, new byte[10], head); break;
                 case "/delayed.txt":
-                    await Task.Delay(600);
+                    _delayedAsked.TrySetResult();
+                    await _delayedMayAnswer.Task;
                     await Send(c, "delayed"u8.ToArray(), head); break;
                 case "/truncated.bin":
                     c.Response.ContentLength64 = 1000;
