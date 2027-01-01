@@ -8,7 +8,7 @@ These are the files to test. Only they can be published. They come from the work
 
 ```
 Tested files were built from: 31f30c0b9f876595a441843c3a74f3530ff2b60e
-Tested files were built at: 2026-12-31T19:50:20Z
+Tested files were built at: 2026-12-31T19:53:08Z
 Tested file: 70116e575ca32c7ed238a20e31c2f1539794007c291ac8212c41686be57a15f1  Pathly-0.9.0-Portable-x64.zip
 Tested file: 6346bce82c4601524797447ecef4d0b7eb1f4d94779c7eb07c0dd5f13f34cbe2  Pathly-0.9.0-Lightweight-x64.zip
 Tested file: af5bcf5b2f41b090f7205558ea2cdb4b44c895acea4dd911042e1bdbd1e2026e  Pathly-0.9.0-Setup-x64.exe
