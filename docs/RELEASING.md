@@ -25,10 +25,8 @@ The workflow builds and checks the packages and stores them in a draft release. 
 ## 3. Publish
 1. When every check is done, change the line in the checklist to `Approved for release: <version>`. Push to `main`.
 2. Run the workflow again with the same version and **publish**. Don't push anything until it has finished.
-3. When the checks have passed, the run waits. Set the rule "Release lock" to **Disabled** under **Settings > Rules > Rulesets**.
-4. Open the run, choose **Review deployments** and approve `release`.
-5. Set "Release lock" to **Active** again, whether the run succeeded or not.
-6. After a stable (non-beta) release, update `README.md` and the website to remove any beta warning.
+3. When the checks have passed, the run waits. Open it, choose **Review deployments** and approve `release`.
+4. After a stable (non-beta) release, update `README.md` and the website to remove any beta warning.
 
 After your approval, the workflow checks everything again. It refuses if
 - anything was pushed to `main` since the run was started, even a correction in the checklist,
@@ -43,7 +41,7 @@ Versions below 1.0.0 skip the check-completion and check-date rules, so they can
 
 Then start a new run. Otherwise it makes the draft public and creates the tag `v<version>` on the commit it was built from. The website then offers the downloads by itself.
 
-**Don't press "Publish release" on the draft.** That would skip all these checks. The rule "Release lock" stops it: while it is active, nobody can create a tag, and a release can't become public without one.
+**Never press "Publish release" on a draft.** It would become public at once, without your approval of `release` and without any of these checks. Nothing else prevents it.
 
 | File | |
 |---|---|

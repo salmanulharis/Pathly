@@ -20,7 +20,7 @@ How to write a result: `Passed, 2027-01-15, Samsung T7`, with your own date and 
 
 Test the files from the draft release, not a build of your own: they are the ones that get published.
 
-The table shows the state for 0.9.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive.
+The table shows the state for 0.9.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive. Copy, move, delete and restore in the installed 0.9.0 app were not tested by hand before it was published. The owner accepted that risk for the beta.
 
 | # | Check | Result | What was done, and what remains |
 |---|---|---|---|

@@ -811,8 +811,9 @@ public class SafetyTests
         using var t = new TempFolder();
         t.File("delayed.txt", "mine");
         var download = Download(t.Root, ["/delayed.txt"], s, ConflictChoice.Replace);
-        await Task.Delay(200);
+        await s.DelayedAsked;
         t.File("delayed.txt", "mine, edited meanwhile");
+        s.AnswerDelayed();
         var r = await download;
         AssertAll(OutcomeState.Succeeded, r);
         Assert.Contains("both were kept", r[0].Message);
@@ -826,9 +827,10 @@ public class SafetyTests
         using var t = new TempFolder();
         t.File(@"dest\delayed.txt", "mine"); t.File(@"other\delayed.txt", "theirs");
         var download = Download(t.At("dest"), ["/delayed.txt"], s, ConflictChoice.Replace);
-        await Task.Delay(200);
+        await s.DelayedAsked; // Windows refuses to rename a folder while the unfinished file in it is open
         Directory.Move(t.At("dest"), t.At("dest away"));
         Junction(t.At("dest"), t.At("other"));
+        s.AnswerDelayed();
         var r = await download;
         AssertAll(OutcomeState.Failed, r);
         Assert.Equal(["theirs"], Directory.GetFiles(t.At("other")).Select(File.ReadAllText));
