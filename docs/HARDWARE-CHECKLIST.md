@@ -1,24 +1,17 @@
 # Checks that need real hardware or accounts
 
-A version is published only after these checks. The release workflow reads the next line, and refuses every version that isn't named there. For 1.0.0 and later, it also refuses while a result in the table isn't written as passed. Versions below 1.0.0 may be published as pre-releases while checks are open, so that the beta can ship before all hardware testing is done. The table is copied into the text of the release.
-
-Approved for release: 0.9.0
-
-These are the files to test. Only they can be published. They come from the workflow run that made the draft. The time is when that run finished building them.
+From 1.0.0 on, a version is built and published only after all of these checks. The release workflow reads the two lines below and the table. It refuses while the version isn't approved here, a result isn't written as passed, or the program has changed since the tested commit. Versions below 1.0.0 are pre-releases and may be published while checks are open, without an approval here. The table is copied into the text of every release.
 
 ```
-Tested files were built from: 31f30c0b9f876595a441843c3a74f3530ff2b60e
-Tested files were built at: 2026-12-31T19:53:08Z
-Tested file: 70116e575ca32c7ed238a20e31c2f1539794007c291ac8212c41686be57a15f1  Pathly-0.9.0-Portable-x64.zip
-Tested file: 6346bce82c4601524797447ecef4d0b7eb1f4d94779c7eb07c0dd5f13f34cbe2  Pathly-0.9.0-Lightweight-x64.zip
-Tested file: af5bcf5b2f41b090f7205558ea2cdb4b44c895acea4dd911042e1bdbd1e2026e  Pathly-0.9.0-Setup-x64.exe
+Approved for release: none
+Tested commit: none
 ```
+
+Test packages that you built yourself with `publish.ps1` from one commit on `main`, and write its full number in the second line. The checks don't count any more once `src`, `installer`, `publish.ps1` or `Directory.Build.props` has changed after that commit, so set the version number first.
 
 If a single item is ever deleted without appearing in the Recycle Bin, stop the release.
 
-How to write a result: `Passed, 2027-01-15, Samsung T7`, with your own date and equipment. This exact form is the only one that counts. The date is the day in UTC. It can't be before the day the files were built, or in the future. **Failed**. `Not claimed`, for Windows 10 only, if it stays untested and nothing says that it is supported. The words **Simulated** (the logic was tested with controlled input) and **open** (still to be done on real equipment) disappear once a check is done.
-
-Test the files from the draft release, not a build of your own: they are the ones that get published.
+How to write a result: `Passed, 2027-01-15, Samsung T7`, with your own date and equipment. This exact form is the only one that counts. The date is the day in UTC. It can't be before the day of the tested commit, or in the future. **Failed**. `Not claimed`, for Windows 10 only, if it stays untested and nothing says that it is supported. The words **Simulated** (the logic was tested with controlled input) and **open** (still to be done on real equipment) disappear once a check is done.
 
 The table shows the state for 0.9.0, whose file operations are the same as in 0.4.0. Development and automated tests use Windows 11 and one internal NTFS drive. Copy, move, delete and restore in the installed 0.9.0 app were not tested by hand before it was published. The owner accepted that risk for the beta.
 
